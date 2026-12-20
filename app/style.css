@@ -1654,3 +1654,6 @@ mark.hit {
 .fallback-model-status.unknown { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
 .fallback-model-lat { color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .fallback-model-detail { color: var(--muted); font-size: var(--fs-xs); flex: 1 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.detail-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+td.detail.has-fallback { white-space: normal; overflow: visible; }
+.fallback-action { white-space: normal; }

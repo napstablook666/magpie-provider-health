@@ -20,6 +20,7 @@
   const tbl = $("tbl");
   const tbody = $("tbody");
   const fallbackPanel = $("fallback-panel");
+  const fallbackPanelHistory = $("fallback-panel-history");
   const empty = $("empty");
   const filterEmpty = $("filter-empty");
   const filterEmptyText = $("filter-empty-text");
@@ -931,7 +932,10 @@
       tdDetail.title = detail;
       if (opts.allowFallback) {
         const action = fallbackActionFor(r);
-        if (action) tdDetail.appendChild(action);
+        if (action) {
+          tdDetail.classList.add("has-fallback");
+          tdDetail.appendChild(action);
+        }
       }
       tr.append(tdExp, tdName, tdModel, tdStatus, tdLatency, tdDetail);
       frag.appendChild(tr);
@@ -2137,16 +2141,7 @@
     return wrap;
   }
 
-  function renderFallbackPanel() {
-    const jobs = [...fallbackJobs.values()];
-    if (!jobs.length) {
-      fallbackPanel.hidden = true;
-      fallbackPanel.replaceChildren();
-      return;
-    }
-    fallbackPanel.hidden = false;
-    const frag = document.createDocumentFragment();
-    for (const fb of jobs) {
+  function buildFallbackCard(fb) {
       const card = document.createElement("div");
       card.className = "fallback-card";
       const head = document.createElement("div");
@@ -2265,9 +2260,25 @@
         detailsEl.appendChild(list);
         card.appendChild(detailsEl);
       }
-      frag.appendChild(card);
+      return card;
+  }
+
+  function renderFallbackPanel() {
+    const jobs = [...fallbackJobs.values()];
+    const targets = [fallbackPanel, fallbackPanelHistory].filter(Boolean);
+    if (!jobs.length) {
+      for (const target of targets) {
+        target.hidden = true;
+        target.replaceChildren();
+      }
+      return;
     }
-    fallbackPanel.replaceChildren(frag);
+    for (const target of targets) {
+      target.hidden = false;
+      const frag = document.createDocumentFragment();
+      for (const fb of jobs) frag.appendChild(buildFallbackCard(fb));
+      target.replaceChildren(frag);
+    }
   }
 
   function emptyRunText(filtered, searching, query) {
@@ -2360,10 +2371,11 @@
   // 只重绘「本次结果」的行与页脚，不动进度 / 按钮 / 搜索框等其它状态。
   function refreshRunView() {
     const job = lastJob;
-    if (!job) return;
-    const results = Array.isArray(job.results) ? job.results : [];
-    if (!results.length) return;
-    renderRunRows(results, job, !!job.running);
+    if (job) {
+      const results = Array.isArray(job.results) ? job.results : [];
+      if (results.length) renderRunRows(results, job, !!job.running);
+    }
+    if (detailRecord && !histDetailView.hidden) renderDetailTable();
   }
 
   // 清除按钮只在输入框有内容时显示。
@@ -2704,7 +2716,11 @@
     }
     dNoResult.hidden = true;
     dTbl.hidden = false;
-    renderRows(dTbody, shown, { expanded: detailExpanded, tokens: tokens });
+    renderRows(dTbody, shown, {
+      expanded: detailExpanded,
+      tokens: tokens,
+      allowFallback: Array.isArray(record.modelFilter) && record.modelFilter.length > 0,
+    });
   }
 
   // 详情空结果文案：区分「仅筛选」「仅搜索」「两者叠加」。
