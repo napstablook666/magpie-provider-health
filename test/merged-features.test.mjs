@@ -154,3 +154,135 @@ test("自动体检计数守恒：tested/untested/skipped 不丢模型，历史�
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("供应商移除：插件类只隐藏、普通供应商删除并记入 deleted、写盘前备份", () => {
+  const dir = mkdtempSync(join(tmpdir(), "provider-health-remove-"));
+  try {
+    const file = join(dir, "providers.json");
+    const original = JSON.stringify(
+      {
+        providers: [
+          { id: "plain", name: "Plain", key: "k", models: ["m"] },
+          { id: "plug", name: "Plug" },
+        ],
+        deleted: [],
+        groups: {},
+        order: ["plain", "plug"],
+      },
+      null,
+      2,
+    );
+    writeFileSync(file, original, "utf8");
+    writeFileSync(join(dir, "plugin-providers.json"), JSON.stringify([{ id: "plug", models: [{ id: "x" }] }]), "utf8");
+
+    const removed = _internal.removeProviderFromConfig(dir, "plain");
+    assert.equal(removed.ok, true);
+    assert.equal(removed.mode, "removed");
+    assert.ok(existsSync(removed.backup), "写盘前应保存 providers.json 备份");
+    assert.equal(readFileSync(removed.backup, "utf8"), original);
+    let doc = JSON.parse(readFileSync(file, "utf8"));
+    assert.deepEqual(doc.providers.map((p) => p.id), ["plug"]);
+    assert.equal(doc.deleted.length, 1);
+    assert.equal(doc.deleted[0].id, "plain");
+    assert.equal(doc.deleted[0].name, "Plain");
+
+    const hidden = _internal.removeProviderFromConfig(dir, "plug");
+    assert.equal(hidden.ok, true);
+    assert.equal(hidden.mode, "hidden");
+    doc = JSON.parse(readFileSync(file, "utf8"));
+    assert.equal(doc.providers.find((p) => p.id === "plug").hidden, true);
+
+    const missing = _internal.removeProviderFromConfig(dir, "missing");
+    assert.equal(missing.ok, false);
+    assert.equal(missing.status, 404);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("补测全部模型：可用时只更新该供应商勾选，无可用时保留原勾选且不污染定时记录", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "provider-health-fallback-"));
+  try {
+    writeFileSync(
+      join(dir, "providers.json"),
+      JSON.stringify({
+        providers: [
+          { id: "p1", name: "P1", models: ["t-fail"], pickedFrom: ["t-fail", "m-ok", "m-bad"] },
+          { id: "p3", name: "P3", models: ["dead"], pickedFrom: ["dead", "dead2"] },
+          { id: "p2", name: "P2", models: ["other"], pickedFrom: ["other"] },
+        ],
+      }),
+      "utf8",
+    );
+    writeFileSync(join(dir, "plugin-providers.json"), "[]", "utf8");
+    const runner = new Runner({ configDir: dir, options: { auto: false }, log: () => {}, nominalPort: null });
+    runner.load({ dry: true });
+    runner._cli = async (args) => {
+      if (args[1] === "refresh") {
+        return { code: 0, stdout: "✓ 3 models from mock\n", stderr: "", timedOut: false, aborted: false, durationMs: 5 };
+      }
+      if (args[1] === "test") {
+        const lines = args.slice(3).map((m) => (m === "m-ok" ? `  ✓ chat       100 ms · ${m}` : `  ✗ chat       ${m} · 400 · model not found`));
+        return { code: 1, stdout: lines.join("\n"), stderr: "", timedOut: false, aborted: false, durationMs: 5 };
+      }
+      if (args[1] === "models") {
+        const file = join(dir, "providers.json");
+        const doc = JSON.parse(readFileSync(file, "utf8"));
+        const p = doc.providers.find((x) => x.id === args[2]);
+        const rest = args.slice(3);
+        if (rest[0] === "none") p.models = [];
+        else if (rest[0] && rest[0].startsWith("+")) p.models.push(...rest.map((x) => x.slice(1)));
+        else p.models = [...rest];
+        writeFileSync(file, JSON.stringify(doc, null, 2), "utf8");
+        return { code: 0, stdout: "", stderr: "", timedOut: false, aborted: false, durationMs: 5 };
+      }
+      return { code: 1, stdout: "", stderr: "unexpected", timedOut: false, aborted: false, durationMs: 5 };
+    };
+    const waitIdle = async () => {
+      for (let i = 0; i < 300; i++) {
+        if (!runner.running && !runner.getState().run) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error("补测超时");
+    };
+
+    const started = runner.startFallback("p1");
+    assert.equal(started.ok, true);
+    assert.equal(started.totalModels, 3);
+    await waitIdle();
+    let st = runner.getState();
+    assert.equal(st.fallbacks.length, 1);
+    let record = st.fallbacks[0];
+    assert.equal(record.trigger, "fallback");
+    assert.equal(record.counts.modelsTotal, 3);
+    assert.equal(record.counts.modelsOk, 1);
+    assert.equal(record.counts.modelsFailed, 2);
+    assert.equal(record.counts.modelsUnknown, 0);
+    let summary = record.providers[0];
+    assert.equal(summary.changed, true);
+    assert.deepEqual(summary.newPicks, ["m-ok"]);
+    assert.equal(st.history.length, 0, "补测不应写入定时体检历史");
+    assert.equal(st.settings.nextRunAt, null, "补测不应改动下次定时运行时间");
+    let doc = JSON.parse(readFileSync(join(dir, "providers.json"), "utf8"));
+    assert.deepEqual(doc.providers.find((p) => p.id === "p1").models, ["m-ok"]);
+    assert.deepEqual(doc.providers.find((p) => p.id === "p2").models, ["other"]);
+    const details = runner.getDetails(started.runId);
+    assert.equal(details.providers.p1.models.find((m) => m.id === "m-ok").kind, "ok");
+
+    const second = runner.startFallback("p3");
+    assert.equal(second.ok, true);
+    await waitIdle();
+    st = runner.getState();
+    record = st.fallbacks[0];
+    summary = record.providers[0];
+    assert.equal(summary.status, "no_valid");
+    assert.equal(summary.changed, false);
+    assert.deepEqual(summary.newPicks, ["dead"]);
+    doc = JSON.parse(readFileSync(join(dir, "providers.json"), "utf8"));
+    assert.deepEqual(doc.providers.find((p) => p.id === "p3").models, ["dead"]);
+    assert.equal(st.history.length, 0);
+    assert.throws(() => runner.startFallback("missing"), /不存在/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

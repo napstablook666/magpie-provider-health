@@ -1617,3 +1617,40 @@ mark.hit {
 /* ---- 自动体检（合并自 magpie-provider-auto）---- */
 .panel-auto { padding: 0; overflow: hidden; }
 .auto-frame { display: block; width: 100%; height: 760px; min-height: 640px; border: 0; border-radius: var(--r-lg); background: transparent; }
+
+
+/* ---- 指定模型未通过后的补救：补测全部模型 / 一键移除 ---- */
+.fallback-panel { margin-top: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
+.fallback-card { border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel-2); padding: var(--sp-3) var(--sp-4); }
+.fallback-head { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.fallback-title { color: var(--fg); font-weight: 600; font-size: var(--fs-md); }
+.fallback-badge { font-size: var(--fs-xs); padding: 2px 8px; border-radius: var(--r-pill); border: 1px solid var(--line); color: var(--muted); }
+.fallback-badge.running { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.fallback-badge.done { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
+.fallback-badge.error { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); }
+.fallback-close { margin-left: auto; border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: var(--fs-lg); line-height: 1; padding: 2px 6px; border-radius: var(--r-xs); }
+.fallback-close:hover { color: var(--fg); background: var(--panel-3); }
+.fallback-meta { margin-top: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.fallback-msg { margin-top: var(--sp-1); color: var(--fg); font-size: var(--fs-sm); line-height: 1.55; word-break: break-word; }
+.fallback-msg.good { color: var(--ok); }
+.fallback-msg.warn { color: var(--warn); }
+.fallback-msg.error { color: var(--bad); }
+.fallback-actions { margin-top: var(--sp-2); display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.fallback-action { margin-top: 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.fallback-note { font-size: var(--fs-xs); color: var(--muted); }
+.fallback-note.good { color: var(--ok); }
+.fallback-note.warn { color: var(--warn); }
+.fallback-note.error { color: var(--bad); }
+.fallback-models { margin-top: var(--sp-2); font-size: var(--fs-sm); }
+.fallback-models > summary { cursor: pointer; color: var(--muted); user-select: none; }
+.fallback-models > summary:hover { color: var(--fg); }
+.fallback-model-list { margin-top: var(--sp-2); border: 1px solid var(--line); border-radius: var(--r-sm); overflow: hidden; }
+.fallback-model-row { display: flex; align-items: center; gap: var(--sp-2); padding: 6px var(--sp-3); border-top: 1px solid var(--line); min-width: 0; }
+.fallback-model-row:first-child { border-top: 0; }
+.fallback-model-name { font-family: var(--font-mono); color: var(--fg); flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fallback-model-status { font-size: var(--fs-xs); padding: 1px 7px; border-radius: var(--r-pill); border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.fallback-model-status.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, var(--line)); }
+.fallback-model-status.fail { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, var(--line)); }
+.fallback-model-status.unknown { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, var(--line)); }
+.fallback-model-lat { color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.fallback-model-detail { color: var(--muted); font-size: var(--fs-xs); flex: 1 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

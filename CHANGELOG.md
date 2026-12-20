@@ -5,7 +5,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## Fork 变更（2026-12-20，基于 0.1.2）
 
-本分支合并自动体检、模型名自动补全、立即检测按钮与 API 签到排除，保持上游 0.1.2 版本号以便插件内自动更新；全部 **167 tests** 覆盖八个测试文件（eight files）：
+本分支合并自动体检、模型名自动补全、立即检测按钮与 API 签到排除，保持上游 0.1.2 版本号以便插件内自动更新；全部 **169 tests** 覆盖八个测试文件（eight files）：
 
 - 新增 `test/merged-features.test.mjs` 回归检查（脚本/内联脚本 `node --check`、静态资源白名单与存在性、API 签到排除、指定模型匹配）。
 - 完整测试文件：`test/plugin.test.mjs`、`test/features.test.mjs`、`test/protocols.test.mjs`、`test/selected-models.test.mjs`、`test/options-compat.test.mjs`、`test/recovery-scope.test.mjs`、`test/settings-ui.test.mjs`、`test/merged-features.test.mjs`。

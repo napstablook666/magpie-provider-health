@@ -19,6 +19,7 @@
   const banner = $("banner");
   const tbl = $("tbl");
   const tbody = $("tbody");
+  const fallbackPanel = $("fallback-panel");
   const empty = $("empty");
   const filterEmpty = $("filter-empty");
   const filterEmptyText = $("filter-empty-text");
@@ -420,6 +421,9 @@
   let runSearch = ""; // 「本次结果」的搜索串（与 runFilter 叠加）
   let runExpanded = new Set(); // 本次结果里展开过的行（供应商行 p:id，模型行 p:id::m:model）
   let detailExpanded = new Set(); // 详情视图里展开过的行
+  let fallbackJobs = new Map(); // 指定模型未通过后的「补测全部模型」任务：providerId → 任务状态
+  let fallbackPollTimer = null;
+  let fallbackStartBusy = false;
 
   // 二次点击确认（删除 / 清空），避免使用被沙箱拦截的 confirm
   const armed = { key: "", btn: null, timer: null, restore: null };
@@ -920,9 +924,15 @@
       const tdDetail = document.createElement("td");
       tdDetail.className = "detail c-detail";
       const detail = r.detail || "";
-      tdDetail.textContent = detail || "—";
+      const detailText = document.createElement("span");
+      detailText.className = "detail-text";
+      detailText.textContent = detail || "—";
+      tdDetail.appendChild(detailText);
       tdDetail.title = detail;
-
+      if (opts.allowFallback) {
+        const action = fallbackActionFor(r);
+        if (action) tdDetail.appendChild(action);
+      }
       tr.append(tdExp, tdName, tdModel, tdStatus, tdLatency, tdDetail);
       frag.appendChild(tr);
 
@@ -1916,6 +1926,350 @@
   }
 
   // 空结果提示文案：区分「仅筛选」「仅搜索」「两者叠加」三种上下文。
+  // ---- 指定模型未通过后的补救动作：补测该供应商全部模型 / 一键移除 ----
+  function fallbackCanRemove(summary) {
+    if (!summary) return false;
+    const status = summary.status || "";
+    if (["refresh_failed", "auth_failed", "rate_limited", "save_failed", "cancelled", "error"].includes(status)) return false;
+    return Number(summary.tested) > 0 && Number(summary.ok) === 0 && Number(summary.unknown) === 0 && Number(summary.failed) > 0;
+  }
+
+  function fallbackKindText(kind) {
+    if (kind === "ok") return "可用";
+    if (kind === "fail") return "不可用";
+    if (kind === "skip") return "跳过";
+    return "未判定";
+  }
+
+  async function onFallbackRemoveClick(providerId, btn) {
+    const key = "fbrm:" + providerId;
+    if (!isArmed(key)) {
+      armConfirm(key, btn, { armedLabel: "再点一次确认移除" });
+      return;
+    }
+    disarmConfirm();
+    const fb = fallbackJobs.get(providerId);
+    if (fb) fb.removing = true;
+    renderFallbackPanel();
+    refreshRunView();
+    try {
+      const res = await fetch("api/provider/remove", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id: providerId }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.message || body.error || "HTTP " + res.status);
+      if (fb) {
+        fb.removing = false;
+        fb.removed = true;
+        fb.removeMode = body.mode || "removed";
+        fb.backup = body.backup || "";
+        fb.error = "";
+      }
+      try {
+        await refreshProviders();
+      } catch {
+        // 刷新失败不影响移除结果展示。
+      }
+      loadModelCatalog();
+    } catch (e) {
+      if (fb) {
+        fb.removing = false;
+        fb.error = "移除失败：" + errText(e);
+      }
+    }
+    renderFallbackPanel();
+    refreshRunView();
+  }
+
+  function scheduleFallbackPoll() {
+    if (fallbackPollTimer) return;
+    fallbackPollTimer = setTimeout(async () => {
+      fallbackPollTimer = null;
+      let anyRunning = false;
+      for (const fb of fallbackJobs.values()) {
+        if (!fb.running || !fb.runId) continue;
+        anyRunning = true;
+        try {
+          const res = await fetch("api/provider/fallback?runId=" + encodeURIComponent(fb.runId), { cache: "no-store" });
+          const body = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(body.message || body.error || "HTTP " + res.status);
+          fb.phase = body.phase || fb.phase;
+          if (body.progress) fb.progress = body.progress;
+          if (body.summary) fb.summary = body.summary;
+          if (Array.isArray(body.models)) fb.models = body.models;
+          if (body.backup) fb.backup = body.backup;
+          if (body.running === false) {
+            fb.running = false;
+            fb.finished = true;
+            fb.status = body.status || "done";
+            fb.error = body.error || "";
+            fb.canRemove = fallbackCanRemove(fb.summary);
+            try {
+              await refreshProviders();
+            } catch {
+              // 忽略刷新错误
+            }
+            loadModelCatalog();
+          }
+        } catch (e) {
+          fb.running = false;
+          fb.finished = true;
+          fb.error = "读取补测进度失败：" + errText(e);
+        }
+      }
+      renderFallbackPanel();
+      refreshRunView();
+      if (anyRunning) scheduleFallbackPoll();
+    }, 800);
+  }
+
+  async function startFallback(providerId, providerName) {
+    if (fallbackStartBusy) return;
+    fallbackStartBusy = true;
+    const old = fallbackJobs.get(providerId) || {};
+    const fb = {
+      providerId,
+      name: providerName || old.name || providerId,
+      runId: "",
+      running: true,
+      finished: false,
+      phase: "refresh",
+      progress: null,
+      summary: null,
+      models: [],
+      error: "",
+      removed: false,
+      removing: false,
+      removeMode: "",
+      backup: "",
+    };
+    fallbackJobs.set(providerId, fb);
+    renderFallbackPanel();
+    refreshRunView();
+    try {
+      const res = await fetch("api/provider/fallback", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id: providerId }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.message || body.error || "HTTP " + res.status);
+      fb.runId = body.runId || "";
+      fb.totalModels = body.totalModels || 0;
+      scheduleFallbackPoll();
+    } catch (e) {
+      fb.running = false;
+      fb.finished = true;
+      fb.error = errText(e);
+    } finally {
+      fallbackStartBusy = false;
+    }
+    renderFallbackPanel();
+    refreshRunView();
+  }
+
+  function fallbackActionFor(r) {
+    if (!r || !r.id) return null;
+    const st = r.status || "";
+    if (!st || ["ok", "skipped", "nomodel", "nontext", "pending", "idle"].includes(st)) return null;
+    const wrap = document.createElement("div");
+    wrap.className = "fallback-action";
+    const addBtn = (label, cls, handler, disabled) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = cls;
+      btn.textContent = label;
+      if (disabled) btn.disabled = true;
+      else btn.addEventListener("click", handler);
+      wrap.appendChild(btn);
+      return btn;
+    };
+    const fb = fallbackJobs.get(r.id);
+    if (fb && fb.removed) {
+      const note = document.createElement("span");
+      note.className = "fallback-note";
+      note.textContent = fb.removeMode === "hidden" ? "已隐藏该供应商" : "已移除该供应商";
+      wrap.appendChild(note);
+      return wrap;
+    }
+    if (fb && fb.running) {
+      addBtn("检测全部模型中…", "mini", null, true);
+      return wrap;
+    }
+    if (fb && fb.finished) {
+      const summary = fb.summary;
+      if (!summary && fb.error) {
+        const note = document.createElement("span");
+        note.className = "fallback-note error";
+        note.textContent = fb.error;
+        wrap.appendChild(note);
+        addBtn("重试检测全部模型", "mini", () => startFallback(r.id, r.name));
+        return wrap;
+      }
+      if (summary) {
+        if (Number(summary.ok) > 0) {
+          const note = document.createElement("span");
+          note.className = "fallback-note good";
+          note.textContent = "补测可用 " + summary.ok + " 个" + (summary.changed ? " · 已更新勾选" : "");
+          wrap.appendChild(note);
+        } else if (fallbackCanRemove(summary)) {
+          if (fb.removing) addBtn("移除中…", "mini danger", null, true);
+          else addBtn("移除供应商", "mini danger", (e) => onFallbackRemoveClick(r.id, e.currentTarget));
+          return wrap;
+        } else if (Number(summary.unknown) > 0) {
+          const note = document.createElement("span");
+          note.className = "fallback-note warn";
+          note.textContent = "无可用 · " + summary.unknown + " 个未判定，暂不移除";
+          wrap.appendChild(note);
+        } else {
+          const note = document.createElement("span");
+          note.className = "fallback-note";
+          note.textContent = "补测无可用模型";
+          wrap.appendChild(note);
+        }
+      }
+      addBtn("重新检测全部模型", "mini", () => startFallback(r.id, r.name));
+      return wrap;
+    }
+    addBtn("检测全部模型", "mini", () => startFallback(r.id, r.name));
+    return wrap;
+  }
+
+  function renderFallbackPanel() {
+    const jobs = [...fallbackJobs.values()];
+    if (!jobs.length) {
+      fallbackPanel.hidden = true;
+      fallbackPanel.replaceChildren();
+      return;
+    }
+    fallbackPanel.hidden = false;
+    const frag = document.createDocumentFragment();
+    for (const fb of jobs) {
+      const card = document.createElement("div");
+      card.className = "fallback-card";
+      const head = document.createElement("div");
+      head.className = "fallback-head";
+      const title = document.createElement("span");
+      title.className = "fallback-title";
+      title.textContent = "补测全部模型 · " + fb.name + " (" + fb.providerId + ")";
+      head.appendChild(title);
+      const badge = document.createElement("span");
+      badge.className = "fallback-badge" + (fb.running ? " running" : fb.error ? " error" : " done");
+      badge.textContent = fb.running ? (fb.phase === "refresh" ? "刷新目录中" : "检测全部模型中") : fb.removed ? "已移除" : fb.error ? "失败" : "已完成";
+      head.appendChild(badge);
+      const close = document.createElement("button");
+      close.type = "button";
+      close.className = "fallback-close";
+      close.title = "关闭这条补测记录";
+      close.setAttribute("aria-label", "关闭补测记录");
+      close.textContent = "×";
+      close.addEventListener("click", () => {
+        fallbackJobs.delete(fb.providerId);
+        renderFallbackPanel();
+        refreshRunView();
+      });
+      head.appendChild(close);
+      card.appendChild(head);
+
+      const summary = fb.summary;
+      const progress = fb.progress;
+      const total = summary ? Number(summary.modelsTotal) || 0 : progress ? Number(progress.modelsTotal) || 0 : Number(fb.totalModels) || 0;
+      const tested = summary ? Number(summary.tested) || 0 : progress ? Number(progress.modelsTested) || 0 : 0;
+      const ok = summary ? Number(summary.ok) || 0 : progress ? Number(progress.modelsOk) || 0 : 0;
+      const failed = summary ? Number(summary.failed) || 0 : progress ? Number(progress.modelsFailed) || 0 : 0;
+      const unknown = summary ? Number(summary.unknown) || 0 : 0;
+
+      const meta = document.createElement("div");
+      meta.className = "fallback-meta";
+      meta.textContent = "已测 " + tested + " / " + total + " · 可用 " + ok + " · 不可用 " + failed + " · 未判定 " + unknown;
+      card.appendChild(meta);
+
+      const msg = document.createElement("div");
+      msg.className = "fallback-msg";
+      if (fb.error) {
+        msg.textContent = fb.error;
+        msg.classList.add("error");
+      } else if (fb.removed) {
+        msg.textContent = (fb.removeMode === "hidden" ? "已隐藏该供应商" : "已移除该供应商") + (fb.backup ? "；已备份 providers.json：" + fb.backup : "");
+      } else if (fb.running) {
+        msg.textContent = fb.phase === "refresh" ? "正在刷新该供应商的模型目录…" : "正在逐个检测该供应商的全部候选模型…";
+      } else if (summary) {
+        if (summary.changed) {
+          msg.textContent = "已更新该供应商的勾选：保留/新增 " + (Array.isArray(summary.newPicks) ? summary.newPicks.length : "?") + " 个可用模型（原 " + (Array.isArray(summary.oldPicks) ? summary.oldPicks.length : "?") + " 个）。";
+          msg.classList.add("good");
+        } else if (Number(summary.ok) > 0) {
+          msg.textContent = "检测到 " + summary.ok + " 个可用模型；勾选未变化" + (summary.error ? "（" + summary.error + "）" : "（原有可用模型已保留）") + "。";
+          msg.classList.add("good");
+        } else if (Number(summary.unknown) > 0) {
+          msg.textContent = "没有可用模型，但有 " + summary.unknown + " 个未判定；为避免误删，已保留原有勾选，暂不提供移除。";
+          msg.classList.add("warn");
+        } else {
+          msg.textContent = "所有已测模型均不可用，已保留原有勾选。" + (fallbackCanRemove(summary) ? "可以点击下方按钮移除该供应商。" : "（" + (summary.error || "未满足移除条件") + "）");
+          msg.classList.add("warn");
+        }
+      } else if (fb.finished && !fb.error) {
+        msg.textContent = "补测已结束。";
+      }
+      if (msg.textContent) card.appendChild(msg);
+
+      const actions = document.createElement("div");
+      actions.className = "fallback-actions";
+      if (!fb.running && fb.finished && !fb.removed) {
+        if (fallbackCanRemove(summary)) {
+          const rm = document.createElement("button");
+          rm.type = "button";
+          rm.className = "mini danger";
+          rm.textContent = "移除供应商";
+          if (fb.removing) rm.disabled = true;
+          else rm.addEventListener("click", (e) => onFallbackRemoveClick(fb.providerId, e.currentTarget));
+          actions.appendChild(rm);
+        }
+        const redo = document.createElement("button");
+        redo.type = "button";
+        redo.className = "mini";
+        redo.textContent = "重新检测全部模型";
+        redo.addEventListener("click", () => startFallback(fb.providerId, fb.name));
+        actions.appendChild(redo);
+      }
+      if (actions.childNodes.length) card.appendChild(actions);
+
+      if (Array.isArray(fb.models) && fb.models.length) {
+        const detailsEl = document.createElement("details");
+        detailsEl.className = "fallback-models";
+        const sum = document.createElement("summary");
+        sum.textContent = "查看 " + fb.models.length + " 个模型结果";
+        detailsEl.appendChild(sum);
+        const list = document.createElement("div");
+        list.className = "fallback-model-list";
+        for (const m of fb.models) {
+          const rowEl = document.createElement("div");
+          rowEl.className = "fallback-model-row";
+          const name = document.createElement("span");
+          name.className = "fallback-model-name";
+          name.textContent = m.id || "—";
+          const status = document.createElement("span");
+          status.className = "fallback-model-status " + (m.kind || "unknown");
+          status.textContent = fallbackKindText(m.kind);
+          const lat = document.createElement("span");
+          lat.className = "fallback-model-lat";
+          lat.textContent = m.ms == null ? "—" : m.ms + " ms";
+          const detail = document.createElement("span");
+          detail.className = "fallback-model-detail";
+          detail.textContent = m.error || "";
+          detail.title = m.error || "";
+          rowEl.append(name, status, lat, detail);
+          list.appendChild(rowEl);
+        }
+        detailsEl.appendChild(list);
+        card.appendChild(detailsEl);
+      }
+      frag.appendChild(card);
+    }
+    fallbackPanel.replaceChildren(frag);
+  }
+
   function emptyRunText(filtered, searching, query) {
     if (filtered && searching) return "没有符合当前筛选与搜索「" + query + "」的供应商。";
     if (searching) return "没有找到匹配「" + query + "」的供应商。";
@@ -1935,7 +2289,11 @@
     const byFilter = filterResults(list, runFilter);
     const tokens = tokenizeQuery(runSearch);
     const shown = tokens.length ? applySearch(byFilter, runSearch) : byFilter;
-    renderRows(tbody, shown, { expanded: runExpanded, tokens: tokens });
+    renderRows(tbody, shown, {
+      expanded: runExpanded,
+      tokens: tokens,
+      allowFallback: !running && Array.isArray(job.modelFilter) && job.modelFilter.length > 0,
+    });
 
     const filtered = runFilter !== "all";
     const searching = tokens.length > 0;
