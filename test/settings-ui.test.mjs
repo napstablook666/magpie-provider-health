@@ -1565,13 +1565,13 @@ test("文档一致性（检测设置 / 已选模型 / UI）：两份 README、CH
   }
 
   // 测试数量 / 文件数与真实一致
-  assert.equal(files.length, 7, `测试文件应为 7 个，实际：${files.join(", ")}`);
+  assert.equal(files.length, 8, `测试文件应为 8 个，实际：${files.join(", ")}`);
   assert.ok(zh.includes(`${total} 个用例`), `README.md 应写明「${total} 个用例」`);
   assert.ok(en.includes(`${total} cases`), `README.en.md 应写明「${total} cases」`);
-  assert.ok(zh.includes("7 个测试文件"), "README.md 应写明「7 个测试文件」");
-  assert.ok(en.includes("Seven test files"), "README.en.md 应写明「Seven test files」");
+  assert.ok(zh.includes("8 个测试文件"), "README.md 应写明「8 个测试文件」");
+  assert.ok(en.includes("Eight test files"), "README.en.md 应写明「Eight test files」");
   assert.ok(changelog.includes(`**${total} tests**`), `CHANGELOG 应写明 **${total} tests**`);
-  assert.ok(changelog.includes("seven files"), "CHANGELOG 应写明 seven files");
+  assert.ok(changelog.includes("eight files"), "CHANGELOG 应写明 eight files");
 
   // 每份文档都列出全部测试文件
   for (const f of files) {

@@ -8,12 +8,12 @@
 
 [简体中文](README.md) · [English](README.en.md)
 
-[![License](https://img.shields.io/github/license/Qiqi-Cici/magpie-provider-health?color=blue)](LICENSE)
+[![License](https://img.shields.io/github/license/napstablook666/magpie-provider-health?color=blue)](LICENSE)
 ![magpie](https://img.shields.io/badge/magpie-%E2%89%A5%200.1.1340-5b8cff)
 ![node](https://img.shields.io/badge/node-%E2%89%A5%2020-339933?logo=nodedotjs&logoColor=white)
-[![test](https://github.com/Qiqi-Cici/magpie-provider-health/actions/workflows/test.yml/badge.svg)](https://github.com/Qiqi-Cici/magpie-provider-health/actions/workflows/test.yml)
+[![test](https://github.com/napstablook666/magpie-provider-health/actions/workflows/test.yml/badge.svg)](https://github.com/napstablook666/magpie-provider-health/actions/workflows/test.yml)
 ![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)
-[![GitHub stars](https://img.shields.io/github/stars/Qiqi-Cici/magpie-provider-health?style=social)](https://github.com/Qiqi-Cici/magpie-provider-health/stargazers)
+[![GitHub stars](https://img.shields.io/github/stars/napstablook666/magpie-provider-health?style=social)](https://github.com/napstablook666/magpie-provider-health/stargazers)
 
 [功能特性](#功能特性) · [界面预览](#界面预览) · [安装](#环境要求与安装) · [使用方法](#使用方法) · [配置](#配置) · [兼容性](#magpie-版本兼容) · [常见问题](#常见问题) · [参与贡献](#参与贡献)
 
@@ -29,6 +29,17 @@
 - **怎么测**：经本机网关发最小请求（`max_tokens: 16`），自动在 Chat / Responses / Messages / Gemini / Embeddings 之间回退，并优先使用供应商 `baseAPI` 对应的协议。
 - **怎么看**：按供应商汇总（部分模型可用会标为「部分可用」），可展开到每个模型与逐次尝试，附延迟与上游报错摘要。
 - **留在本机**：只监听 `127.0.0.1`，不读取密钥、不发起外部请求；检测记录可随时删除。
+
+## Fork 变更（基于 0.1.2）
+
+本仓库是 [Qiqi-Cici/magpie-provider-health](https://github.com/Qiqi-Cici/magpie-provider-health) 0.1.2 的增强分支，在原插件上合并了自动体检功能：
+
+- **自动体检标签页**：刷新全部供应商模型目录 → 全量或指定模型检测 → 自动勾选可用模型；支持定时调度、取消运行、进度与逐模型明细。旧独立插件 `magpie-provider-auto` 已无需安装。
+- **流式小任务探测**：对 API Key 供应商经网关原生路由发送流式请求（“1+1，叮咚鸡”，`max_tokens: 64`、20 秒超时），支持 Chat / Responses / Anthropic / Gemini；订阅与插件型账号自动回退到 `magpie provider test`。
+- **指定模型模式**：可填模型 ID 或 `*` 通配，先刷新目录筛出包含目标模型的供应商，再只检测这些模型，默认只追加通过检测的模型、不移除原有勾选。
+- **模型名自动补全**：手动与自动体检的模型输入框都支持输入片段搜索（如 `6.1` → `gpt-6.1-sol`），带键盘导航与供应商提示。
+- **立即检测按钮**：手动体检在已选模型提示旁新增「立即检测 · N 个模型」。
+- **排除 API 签到**：仅用于签到的 `api-checkin` 不进入手动检测、模型补全目录和自动体检范围。
 
 ## 界面预览
 
@@ -136,13 +147,13 @@ flowchart LR
 
 ```sh
 # 从 GitHub 安装（推荐）
-magpie plugin add github:Qiqi-Cici/magpie-provider-health
+magpie plugin add github:napstablook666/magpie-provider-health
 
 # 更新
 magpie plugin update
 
 # 卸载
-magpie plugin rm github:Qiqi-Cici/magpie-provider-health
+magpie plugin rm github:napstablook666/magpie-provider-health
 ```
 
 也可以克隆到本机后按目录安装（就地加载，适合改代码或二次开发）：
@@ -284,10 +295,10 @@ magpie plugin add ./magpie-provider-health
 
 ```sh
 # 修改页面服务端口
-magpie plugin options github:Qiqi-Cici/magpie-provider-health '{"port":3499}'
+magpie plugin options github:napstablook666/magpie-provider-health '{"port":3499}'
 
 # 把默认的单模型超时调成 60 秒
-magpie plugin options github:Qiqi-Cici/magpie-provider-health '{"port":3498,"timeoutMs":60000}'
+magpie plugin options github:napstablook666/magpie-provider-health '{"port":3498,"timeoutMs":60000}'
 ```
 
 修改端口或 `timeoutMs` 后，重启插件宿主（或在 magpie 中关闭再打开该插件）生效；页面上每次检测选的超时不需要重启，立即生效。
@@ -377,7 +388,7 @@ magpie plugin options github:Qiqi-Cici/magpie-provider-health '{"port":3498,"tim
 
 单次探测的默认超时是 30 秒（`lib/server.mjs` 里的 `DEFAULT_TIMEOUT_MS`）。中转站排队、模型冷启动或链路本身很慢都可能超过 30 秒。
 
-要调大有两种方式：**页面上**在「检测粒度」那一行的超时下拉里选 10 / 30 / 60 / 90 秒（只对本次检测生效，立即起作用）；**全局默认**用插件选项 `timeoutMs`（1000–300000 毫秒，例如 `magpie plugin options github:Qiqi-Cici/magpie-provider-health '{"timeoutMs":60000}'`，重启插件宿主后生效）。页面的下拉默认会选中 `timeoutMs` 的值，如果它不在四个固定档位里，下拉会多出一项「默认（N 秒）」。本次实际使用的超时会写进 `state.timeoutMs` 与历史记录的 `timeoutMs`，记录详情里能看到「超时」一项。
+要调大有两种方式：**页面上**在「检测粒度」那一行的超时下拉里选 10 / 30 / 60 / 90 秒（只对本次检测生效，立即起作用）；**全局默认**用插件选项 `timeoutMs`（1000–300000 毫秒，例如 `magpie plugin options github:napstablook666/magpie-provider-health '{"timeoutMs":60000}'`，重启插件宿主后生效）。页面的下拉默认会选中 `timeoutMs` 的值，如果它不在四个固定档位里，下拉会多出一项「默认（N 秒）」。本次实际使用的超时会写进 `state.timeoutMs` 与历史记录的 `timeoutMs`，记录详情里能看到「超时」一项。
 
 </details>
 
@@ -546,6 +557,7 @@ magpie-provider-health/
 ├─ test/options-compat.test.mjs 超时设置、指定模型、刷新模型与 magpie 多版本兼容测试
 ├─ test/recovery-scope.test.mjs 进行中快照 / 已中断恢复、模型来源范围 providerScope、新布局前端静态与文档一致性测试
 ├─ test/settings-ui.test.mjs 检测设置持久化（GET / PUT /api/settings）、已选模型列表、界面美化与文档一致性测试
+├─ test/merged-features.test.mjs 本地合并功能回归：脚本 / 内联脚本语法、静态资源、API 签到排除与指定模型匹配测试
 ├─ .github/workflows/     CI（Node 20 / 22 运行测试）
 ├─ CHANGELOG.md
 ├─ LICENSE
@@ -554,7 +566,7 @@ magpie-provider-health/
 
 ### 测试覆盖
 
-共 7 个测试文件、160 个用例，全部通过 `node --test` 运行（另有一次真实浏览器冒烟验证，覆盖页面渲染与交互）：
+共 8 个测试文件、163 个用例，全部通过 `node --test` 运行（另有一次真实浏览器冒烟验证，覆盖页面渲染与交互）：
 
 - **单元测试**（`test/plugin.test.mjs`）：HTTP 状态码与报错文案到各状态的映射；模型选型优先级。
 - **端到端测试**（`test/plugin.test.mjs`）：本地模拟网关，覆盖全部状态分类与结果顺序。

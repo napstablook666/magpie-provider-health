@@ -8,12 +8,12 @@ Sends a tiny request to each enabled provider — by default probing every model
 
 [English](README.en.md) · [简体中文](README.md)
 
-[![License](https://img.shields.io/github/license/Qiqi-Cici/magpie-provider-health?color=blue)](LICENSE)
+[![License](https://img.shields.io/github/license/napstablook666/magpie-provider-health?color=blue)](LICENSE)
 ![magpie](https://img.shields.io/badge/magpie-%E2%89%A5%200.1.1340-5b8cff)
 ![node](https://img.shields.io/badge/node-%E2%89%A5%2020-339933?logo=nodedotjs&logoColor=white)
-[![test](https://github.com/Qiqi-Cici/magpie-provider-health/actions/workflows/test.yml/badge.svg)](https://github.com/Qiqi-Cici/magpie-provider-health/actions/workflows/test.yml)
+[![test](https://github.com/napstablook666/magpie-provider-health/actions/workflows/test.yml/badge.svg)](https://github.com/napstablook666/magpie-provider-health/actions/workflows/test.yml)
 ![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)
-[![GitHub stars](https://img.shields.io/github/stars/Qiqi-Cici/magpie-provider-health?style=social)](https://github.com/Qiqi-Cici/magpie-provider-health/stargazers)
+[![GitHub stars](https://img.shields.io/github/stars/napstablook666/magpie-provider-health?style=social)](https://github.com/napstablook666/magpie-provider-health/stargazers)
 
 [Features](#features) · [Screenshots](#screenshots) · [Install](#requirements--installation) · [Usage](#usage) · [Configuration](#configuration) · [Compatibility](#magpie-version-compatibility) · [FAQ](#faq) · [Contributing](#contributing)
 
@@ -30,6 +30,17 @@ Sends a tiny request to each enabled provider — by default probing every model
 - **How to read it**: results roll up per provider (`partial` when only some models work) and expand down to every model and protocol attempt, with latency and a truncated upstream error.
 - **Stays local**: binds to `127.0.0.1` only, never reads API keys, makes no external requests; check records can be deleted at any time.
 
+
+## Fork changes (based on 0.1.2)
+
+This repository is an enhanced fork of [Qiqi-Cici/magpie-provider-health](https://github.com/Qiqi-Cici/magpie-provider-health) 0.1.2 that merges automatic checking into the original plugin:
+
+- **Auto health tab**: refreshes every provider's model catalogue, checks all or specified models, and automatically ticks the working ones, with scheduling, cancellation, progress and per-model details. The separate `magpie-provider-auto` plugin is no longer needed.
+- **Tiny streaming probe**: API-key providers are probed through the native gateway streaming route ("1+1，叮咚鸡", `max_tokens: 64`, 20-second timeout) for Chat / Responses / Anthropic / Gemini; subscription and plugin accounts fall back to CLI checks.
+- **Target-model mode**: enter model IDs or `*` wildcards to filter providers that list them and check only those models; successful models are appended to picks without removing existing selections.
+- **Model-name autocomplete**: both model inputs suggest matches for any fragment (for example `6.1` → `gpt-6.1-sol`) with keyboard navigation and provider hints.
+- **Inline run button**: the manual tab adds “立即检测 · N 个模型” next to the selected-model hint.
+- **API check-in excluded**: the sign-in-only `api-checkin` provider is excluded from manual checks, autocomplete and automatic checks.
 ## Screenshots
 
 <p align="center">
@@ -136,13 +147,13 @@ flowchart LR
 
 ```sh
 # Install from GitHub (recommended)
-magpie plugin add github:Qiqi-Cici/magpie-provider-health
+magpie plugin add github:napstablook666/magpie-provider-health
 
 # Update
 magpie plugin update
 
 # Remove
-magpie plugin rm github:Qiqi-Cici/magpie-provider-health
+magpie plugin rm github:napstablook666/magpie-provider-health
 ```
 
 You can also clone the repository and install it from a local folder (loaded in place, handy for development):
@@ -284,10 +295,10 @@ Change it in magpie's plugin settings, or from the CLI:
 
 ```sh
 # change the page service port
-magpie plugin options github:Qiqi-Cici/magpie-provider-health '{"port":3499}'
+magpie plugin options github:napstablook666/magpie-provider-health '{"port":3499}'
 
 # raise the default per-model timeout to 60 seconds
-magpie plugin options github:Qiqi-Cici/magpie-provider-health '{"port":3498,"timeoutMs":60000}'
+magpie plugin options github:napstablook666/magpie-provider-health '{"port":3498,"timeoutMs":60000}'
 ```
 
 Restart the plugin host (or toggle the plugin off and on in magpie) for a new port or `timeoutMs` to take effect; the timeout picked on the page applies immediately, no restart needed.
@@ -377,7 +388,7 @@ A record is `{ id, startedAt, finishedAt, gateway, error, scope: "all" | "select
 
 The default per-probe timeout is 30 seconds (`DEFAULT_TIMEOUT_MS` in `lib/server.mjs`). Relay queueing, cold starts or a slow route can exceed it.
 
-There are two ways to raise it: **on the page**, pick 10 / 30 / 60 / 90 seconds in the timeout dropdown on the granularity row (applies to that check immediately); **as a global default**, use the `timeoutMs` plugin option (1000–300000 ms, e.g. `magpie plugin options github:Qiqi-Cici/magpie-provider-health '{"timeoutMs":60000}'`, effective after the plugin host restarts). The dropdown preselects `timeoutMs`; when that value is not one of the four fixed choices, an extra "默认（N 秒）" option is added and selected. The timeout actually used is written to `state.timeoutMs` and the record's `timeoutMs`, and the record detail shows a "超时" entry.
+There are two ways to raise it: **on the page**, pick 10 / 30 / 60 / 90 seconds in the timeout dropdown on the granularity row (applies to that check immediately); **as a global default**, use the `timeoutMs` plugin option (1000–300000 ms, e.g. `magpie plugin options github:napstablook666/magpie-provider-health '{"timeoutMs":60000}'`, effective after the plugin host restarts). The dropdown preselects `timeoutMs`; when that value is not one of the four fixed choices, an extra "默认（N 秒）" option is added and selected. The timeout actually used is written to `state.timeoutMs` and the record's `timeoutMs`, and the record detail shows a "超时" entry.
 
 </details>
 
@@ -548,6 +559,7 @@ magpie-provider-health/
 ├─ test/options-compat.test.mjs timeout setting, hand-picked models, refresh models and magpie version compatibility tests
 ├─ test/recovery-scope.test.mjs in-flight snapshot / interrupted recovery, model scope (`providerScope`), new-layout front-end static checks and documentation consistency tests
 ├─ test/settings-ui.test.mjs saved check settings (`GET / PUT /api/settings`), selected-model list, UI refresh and documentation consistency tests
+├─ test/merged-features.test.mjs merged-feature regression: script / inline-script syntax, static assets, API check-in exclusion and target-model matching tests
 ├─ .github/workflows/     CI (Node 20 / 22)
 ├─ CHANGELOG.md
 ├─ LICENSE
@@ -556,7 +568,7 @@ magpie-provider-health/
 
 ### Test coverage
 
-Seven test files, 160 cases, all run with `node --test` (plus one real-browser smoke pass over rendering and interaction):
+Eight test files, 163 cases, all run with `node --test` (plus one real-browser smoke pass over rendering and interaction):
 
 - **Unit tests** (`test/plugin.test.mjs`) — mapping HTTP status codes and error messages to statuses; model selection priority.
 - **End-to-end** (`test/plugin.test.mjs`) — local mock gateway covering every status and result ordering.

@@ -33,11 +33,11 @@
   "author": "Qiqi-Cici",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Qiqi-Cici/magpie-provider-health.git"
+    "url": "git+https://github.com/napstablook666/magpie-provider-health.git"
   },
-  "homepage": "https://github.com/Qiqi-Cici/magpie-provider-health#readme",
+  "homepage": "https://github.com/napstablook666/magpie-provider-health#readme",
   "bugs": {
-    "url": "https://github.com/Qiqi-Cici/magpie-provider-health/issues"
+    "url": "https://github.com/napstablook666/magpie-provider-health/issues"
   },
   "engines": {
     "magpie": ">=0.1.1340",
