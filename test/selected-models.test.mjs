@@ -428,7 +428,7 @@ test("单元：summarizeResults / normalizeResult / normalizeRecord 覆盖嵌套
   assert.deepEqual(summarizeResults(null), { ok: 0, partial: 0, bad: 0, idle: 0 });
   assert.equal(LABELS.partial, "部分可用");
   assert.equal(MODES.has("selected") && MODES.has("representative") && MODES.size, 2, "MODES 只有两种粒度");
-  assert.equal(CONCURRENCY, 8, "模型级工作池并发应为 8");
+  assert.equal(CONCURRENCY, 32, "模型级工作池并发应为 32");
 
   // normalizeResult：新记录（带 models[]）原样保留并规整字段
   const nested = normalizeResult({

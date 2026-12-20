@@ -26,7 +26,7 @@
 **供应商体检** 是 magpie 的侧栏页面插件：一键检测各供应商此刻是否真的可用。
 
 - **测什么**：只测你在 magpie 里勾选、对 Agent 可见的模型（也可手动指定模型）。
-- **怎么测**：经本机网关发最小请求（`max_tokens: 16`），自动在 Chat / Responses / Messages / Gemini / Embeddings 之间回退，并优先使用供应商 `baseAPI` 对应的协议。
+- **怎么测**：经本机网关发流式小任务（`max_tokens: 64`，首输出 8 秒超时），自动在 Chat / Responses / Messages / Gemini / Embeddings 之间回退，并优先使用供应商 `baseAPI` 对应的协议。
 - **怎么看**：按供应商汇总（部分模型可用会标为「部分可用」），可展开到每个模型与逐次尝试，附延迟与上游报错摘要。
 - **留在本机**：只监听 `127.0.0.1`，不读取密钥、不发起外部请求；检测记录可随时删除。
 
@@ -35,7 +35,7 @@
 本仓库是 [Qiqi-Cici/magpie-provider-health](https://github.com/Qiqi-Cici/magpie-provider-health) 0.1.2 的增强分支，在原插件上合并了自动体检功能：
 
 - **自动体检标签页**：刷新全部供应商模型目录 → 全量或指定模型检测 → 自动勾选可用模型；支持定时调度、取消运行、进度与逐模型明细。旧独立插件 `magpie-provider-auto` 已无需安装。
-- **流式小任务探测**：对 API Key 供应商经网关原生路由发送流式请求（“1+1，叮咚鸡”，`max_tokens: 64`、20 秒超时），支持 Chat / Responses / Anthropic / Gemini；订阅与插件型账号自动回退到 `magpie provider test`。
+- **流式小任务探测**：手动与自动体检都使用同一套流式探测（“1+1=? 只回答数字，然后说：叮咚鸡”，`max_tokens: 64`、首输出 8 秒超时），支持 Chat / Responses / Anthropic / Gemini；订阅与插件型账号自动回退到 `magpie provider test`。
 - **指定模型模式**：可填模型 ID 或 `*` 通配，先刷新目录筛出包含目标模型的供应商，再只检测这些模型，默认只追加通过检测的模型、不移除原有勾选。
 - **模型名自动补全**：手动与自动体检的模型输入框都支持输入片段搜索（如 `6.1` → `gpt-6.1-sol`），带键盘导航与供应商提示。
 - **立即检测按钮**：手动体检在已选模型提示旁新增「立即检测 · N 个模型」。
@@ -68,7 +68,7 @@
 | 能力感知选型 | 聊天模型走聊天协议链；向量模型只走 `POST /v1/embeddings`；生图 / 视频 / 语音等非文本模型**跳过不发请求**，避免产生生成费用 |
 | 17 种细分状态 | 可用、部分可用、密钥 / 登录失效、余额 / 额度不足、限流、地区受限、账号受限、模型不可用、上游故障、请求被拒、超时、无法连接、空响应、无可用模型、仅非文本模型、已停用、已中断（外加检测中的 `pending`） |
 | 中文报错也认 | 除 OpenAI / Anthropic / Gemini 的错误结构外，还识别中文中转站的「无可用渠道」这类说法；429 带 `Retry-After` 时会在详情里追加「（建议等待 Ns）」 |
-| 并发 8 | 所有 `(供应商, 模型)` 拍平成一条队列，工作池并发 8 逐个探测，单个慢供应商不会拖住整轮检测 |
+| 并发 32 · 供应商自适应 | 所有 `(供应商, 模型)` 拍平成一条队列，全局 32 个工作池；单个供应商按 AIMD 4→16 限速，连续 429 熔断剩余模型，并记住可用协议提示后续模型 |
 | 中断可恢复 | 检测进行中会写一份快照，宿主被 magpie 重启 / 服务被停止后，下次启动自动把没测完的部分收尾成一条「已中断」记录，而不是整次检测凭空消失 |
 
 ### 范围与选项
@@ -116,7 +116,7 @@ flowchart LR
 
     P -- "读取主题/端口后跳转" --> S
     E -- "GET /v1/models" --> G
-    E -- "POST chat / responses / messages / gemini / embeddings<br/>并发 8 · 单次尝试超时 10–90s（默认 30s） · max_tokens 16" --> G
+    E -- "POST 流式 chat / responses / messages / gemini / embeddings<br/>并发 32 · 供应商 AIMD 4–16 · 首输出 8s · max_tokens 64" --> G
     G --> V
 ```
 
@@ -130,7 +130,7 @@ flowchart LR
 5. **协议探测**：`baseAPI` 为 `chat` / `responses` / `anthropic` / `gemini` 时，对应协议（`anthropic` → `messages`）排到回退链第一位，其余按 `chat → responses → messages → gemini` 原顺序补齐（去重）。每个模型独立走自己的协议链，Messages 会额外带 `anthropic-version: 2023-06-01`，向量模型只发 `POST /v1/embeddings`。**单模型单次协议尝试**的超时取本次的 `timeoutMs`（请求体 → 插件选项 `timeoutMs` → 默认 30000 毫秒）。
 6. **分类与回退**：按 HTTP 状态码与报错文案归类（兼容 OpenAI `{error:{message}}`、Anthropic `{type:"error",error:{message}}`、Gemini `{error:{code,message,status}}` 以及纯文本 / HTML 原文）。**只有**上一次尝试属于「协议 / 模型不匹配」（状态为 `model`，或 HTTP 404 / 405 / 501）才换下一种协议；一旦是 `ok` 立即停止，遇到 `auth / quota / rate / region / risk / timeout / network / upstream / bad / empty` 也立刻停止——这些是供应商级问题，换协议只会多花钱或触发风控。全部失败时，最终结果取**第一次**尝试的状态、详情、HTTP 码与延迟（主协议信号最相关），但每次尝试都会记进 `attempts`。
 7. **分组汇总**：每测完一个模型就重算它所属供应商的汇总（全部可用 / 部分可用 / 全部不可用），全部模型测完才把该供应商算作完成（`state.done`），`state.modelTotal` / `state.modelDone` 给出模型级进度。
-8. **落盘历史**：一次检测跑出结果后，把它写成一条快照追加到配置目录的 `provider-health-history.json`（原子写，最多 50 条），其中包含检测粒度、单模型超时、指定模型的键、模型来源范围、每个供应商的模型明细与逐次尝试轨迹。
+8. **落盘历史**：一次检测跑出结果后，把它写成一条快照追加到配置目录的 `provider-health-history.json`（原子写，最多 50 条），其中包含检测粒度、单模型超时、指定模型的键、模型来源范围、每个供应商的模型明细与逐次尝试轨迹；同时把每次尝试与运行汇总追加到 `provider-health-ledger.jsonl`（可用 `GET /api/ledger/stats` 查看计数与延迟 / 首字分位数）。
 9. **进行中快照与中断恢复**：检测一开始就把当前 state 原子写到同目录的 `provider-health-current.json`（先写 `*.tmp` 再 rename，之后随模型完成节流更新，最多每 800 毫秒一次）。正常结束时先写历史、再删掉快照；如果宿主被 magpie 重启或服务被停止，快照会留在磁盘上，下一次启动**绑定端口成功后**把它收尾成一条「已中断」记录（未完成的模型 / 供应商改为 `interrupted`，多模型供应商重新汇总，`finishedAt` 取恢复时刻，`error` 写明中断原因），然后删除快照。端口被占用时的待命实例不会抢先收尾，避免和仍在写快照的旧宿主打架。
 9. **沙箱适配**：页面来源是不透明的 `Origin: null`，服务端显式放行并应答 `OPTIONS` 预检，页面里的 `fetch` 才能连上本地服务。
 
@@ -280,7 +280,7 @@ magpie plugin add ./magpie-provider-health
 - 记录列表每行的「可用 X / 部分 Y / 异常 Z / 停用 W」徽标可以点，点进去会直接带上对应的筛选。
 - 点一行（或「查看」）进入只读详情：顶部是完成时间、范围、模式、超时（如 `30 秒`，旧记录为 `—`）、网关与已选供应商 id（指定模型检测时还会列出「指定模型」的完整键与「模型范围」：`不限供应商` / `启用的供应商`），下面是「全部 / 仅可用 / 仅部分可用 / 仅异常 / 仅停用」筛选和同一套结果表格，右上角可以「删除这条记录」。
 - 详情里的五张汇总卡片与这排分段筛选是同一套筛选状态，点哪边另一处都会同步；筛选后没有行时会显示「没有符合筛选条件的供应商」和「查看全部」按钮。
-- 记录保存在本机配置目录的 `provider-health-history.json`，默认保留最近 **50** 条（超出丢弃最旧的），重启 magpie 后仍在；早期写入的记录没有 `mode`、`timeoutMs`、`modelFilter`、`providerScope` 与模型明细，仍可正常读取。
+- 记录保存在本机配置目录的 `provider-health-history.json`，默认保留最近 **50** 条（超出丢弃最旧的），重启 magpie 后仍在；早期写入的记录没有 `mode`、`timeoutMs`、`modelFilter`、`providerScope` 与模型明细，仍可正常读取。同一目录下的 `provider-health-ledger.jsonl` 追加每次探测尝试与每轮汇总，`GET /api/ledger/stats` 返回计数与延迟 / 首字分位数。
 
 ## 配置
 
@@ -310,7 +310,7 @@ magpie plugin options github:napstablook666/magpie-provider-health '{"port":3498
 - **依赖面**（只有这三处，都在本机）：
   1. **本地页面服务契约**：`magpie.page`（沙箱 iframe 加载 `page/index.html`，`boot.js` 读 `window.magpie.ready` / `options.get()` 后跳转到 `127.0.0.1:<port>`）、插件入口 `index.mjs` 导出的 `server(input, options)`、插件选项 `port` / `timeoutMs`。
   2. **网关 `/v1/*`**：`GET /v1/models`（列出 Agent 可见模型）与 `POST /v1/chat/completions`、`/v1/responses`、`/v1/messages`、`/v1beta/models/{model}:generateContent`、`/v1/embeddings`（探测请求）。密钥、登录态与协议转换全部由网关完成，本插件不读密钥。
-  3. **配置目录文件**：`providers.json`、`plugin-providers.json`、`gateway.json`（`addr` 与 `version`）、以及本插件自己写的 `provider-health-history.json`；`MAGPIE_ADDR` 环境变量可覆盖网关地址。
+  3. **配置目录文件**：`providers.json`、`plugin-providers.json`、`gateway.json`（`addr` 与 `version`）、以及本插件自己写的 `provider-health-history.json`、`provider-health-ledger.jsonl`；`MAGPIE_ADDR` 环境变量可覆盖网关地址。
 - **降级行为**（版本差异下不会直接坏掉）：
   - 供应商没配 `baseAPI`（或取值不认识）→ 从 Chat 开始按 `chat → responses → messages → gemini` 回退；`baseAPI` 的别名（`openai` / `openai-compatible` / `claude` / `messages` / `google` / `openai-responses` …）会先归一。
   - 旧网关缺某种协议的端点（404 / 405 / 501）→ 自动回退到下一种协议，不会误判成供应商挂了。
@@ -326,7 +326,7 @@ magpie plugin options github:napstablook666/magpie-provider-health '{"port":3498
 - 页面服务只绑定 `127.0.0.1`，不监听局域网或公网；只接受 `Host` 为 `127.0.0.1` / `localhost` 的请求，防止 DNS rebinding。
 - 跨域只放行 magpie 沙箱页面的不透明来源（`Origin: null`）与服务自身来源，其他网站来源一律不放行（允许的方法为 `GET` / `POST` / `PUT` / `DELETE` / `OPTIONS`）。
 - 不读取 `providers.json` 中的密钥，只取 `id`、`name`、`off` 三个字段，外加服务端内部用来决定协议优先级的 `baseAPI`（不会出现在 `/api/providers` 的响应里）；所有真实请求由本机 magpie 网关完成，密钥不经过本插件。
-- 检测记录写在 magpie 配置目录下的 `provider-health-history.json`（最多 50 条），只包含检测粒度、单模型超时、指定模型的键、模型来源范围、供应商 id / 名称、状态、测试模型与模型明细（模型名 / 状态 / 命中的协议 / 延迟 / 报错摘要）、逐次尝试轨迹（协议 / 状态 / HTTP 码 / 延迟 / 报错摘要），**不含 API Key，也不含请求 / 响应正文**；文件只留在本机，可在页面里删除单条、勾选批量删除或一键清空。
+- 检测记录写在 magpie 配置目录下的 `provider-health-history.json`（最多 50 条），只包含检测粒度、单模型超时、指定模型的键、模型来源范围、供应商 id / 名称、状态、测试模型与模型明细（模型名 / 状态 / 命中的协议 / 延迟 / 报错摘要）、逐次尝试轨迹（协议 / 状态 / HTTP 码 / 延迟 / 报错摘要），**不含 API Key，也不含请求 / 响应正文**；文件只留在本机，可在页面里删除单条、勾选批量删除或一键清空。`provider-health-ledger.jsonl` 仅追加探测尝试与运行汇总（含状态、协议、耗时、首字延迟、错误摘要），同样不含密钥与正文。
 - 检测设置保存在同目录的 `provider-health-settings.json`，只包含供应商 id、已选模型键（`provider/model`）、模型来源范围、检测粒度与单模型超时，**不含任何密钥**；文件只留在本机。
 - 检测进行中会额外写一份 `provider-health-current.json`（同目录，内容与历史记录同类的摘要信息，同样不含密钥与正文），用于宿主重启后把这次检测收尾成「已中断」记录；检测正常结束时会立即删除它，恢复成功或快照损坏时也会被删除，不会长期驻留。
 - 页面不使用 `alert` / `confirm` / `prompt`（沙箱 iframe 会拦截），删除类操作一律用「再点一次确认」；所有数据都通过 `textContent` 渲染，不拼接 HTML。
@@ -395,7 +395,7 @@ magpie plugin options github:napstablook666/magpie-provider-health '{"port":3498
 <details>
 <summary><b>我把超时设成 30 秒了，为什么有的供应商还是跑了一分多钟？</b></summary>
 
-因为 `timeoutMs` 是**单个模型单次协议尝试**的超时，不是「一个供应商总共只等这么久」。当某次尝试被判定为「协议 / 模型不匹配」（状态 `model`，或 HTTP 404 / 405 / 501）时，探测会换下一种协议重试——最多 `chat → responses → messages → gemini` 四次，所以最坏情况会叠加成 4 × 超时。逐个检测模式下，一个供应商有多少个模型就是多少条这样的链路（并发 8，所以实际耗时约等于队列长度 / 8 × 单次耗时）。页面上超时下拉的 `title` 也写了这一点。
+因为 `timeoutMs` 是**单个模型单次协议尝试**的超时，不是「一个供应商总共只等这么久」。当某次尝试被判定为「协议 / 模型不匹配」（状态 `model`，或 HTTP 404 / 405 / 501）时，探测会换下一种协议重试——最多 `chat → responses → messages → gemini` 四次，所以最坏情况会叠加成 4 × 超时。逐个检测模式下，一个供应商有多少个模型就是多少条这样的链路（全局并发 32，单个供应商按 AIMD 4→16 限速；流式尝试最多等首输出 8 秒且不超过 `timeoutMs`，JSON / 向量请求仍按 `timeoutMs`）。页面上超时下拉的 `title` 也写了这一点。
 
 </details>
 
@@ -434,7 +434,7 @@ magpie plugin options github:napstablook666/magpie-provider-health '{"port":3498
 <details>
 <summary><b>一次检测会消耗多少 token / 费用？</b></summary>
 
-每条探测请求都是 `max_tokens: 16` 的最小请求，通常只有几十个 token。**逐个检测所选模型**时，每个供应商里你勾选的每个可测模型各发一条（例如 32 个供应商、100 个模型就是约 100 条起）；**快速模式**每个供应商只发一条。按量计费的中转站消耗极微；按次计费的渠道会消耗相应次数的调用。已停用、无可用模型、仅非文本模型的供应商不发请求，逐个检测模式里生图 / 视频 / 语音这类非文本模型也会跳过不发。检测范围面板的提示行会按网关给出的模型数预估请求量（含非文本模型，是上界；非文本模型实际不发请求），切换粒度时先看一眼再点「一键检测」。
+每条探测请求都是 `max_tokens: 64` 的流式小任务（“1+1=? 只回答数字，然后说：叮咚鸡”），看到首个输出就断开，通常只产生几十个 token。**逐个检测所选模型**时，每个供应商里你勾选的每个可测模型各发一条（例如 32 个供应商、100 个模型就是约 100 条起）；**快速模式**每个供应商只发一条。按量计费的中转站消耗极微；按次计费的渠道会消耗相应次数的调用。已停用、无可用模型、仅非文本模型的供应商不发请求，逐个检测模式里生图 / 视频 / 语音这类非文本模型也会跳过不发。检测范围面板的提示行会按网关给出的模型数预估请求量（含非文本模型，是上界；非文本模型实际不发请求），切换粒度时先看一眼再点「一键检测」。
 
 </details>
 
@@ -566,7 +566,7 @@ magpie-provider-health/
 
 ### 测试覆盖
 
-共 8 个测试文件、163 个用例，全部通过 `node --test` 运行（另有一次真实浏览器冒烟验证，覆盖页面渲染与交互）：
+共 8 个测试文件、167 个用例，全部通过 `node --test` 运行（另有一次真实浏览器冒烟验证，覆盖页面渲染与交互）：
 
 - **单元测试**（`test/plugin.test.mjs`）：HTTP 状态码与报错文案到各状态的映射；模型选型优先级。
 - **端到端测试**（`test/plugin.test.mjs`）：本地模拟网关，覆盖全部状态分类与结果顺序。
@@ -600,9 +600,9 @@ magpie-provider-health/
 ## 免责声明
 
 - 本项目是**独立的第三方开源插件**，与 magpie 官方（[yetone/magpie](https://github.com/yetone/magpie)）及任何模型供应商之间**不存在隶属、合作或背书关系**；「magpie」等名称仅用于说明兼容对象，相关商标归其各自所有者所有。
-- 检测会经本机 magpie 网关向所选供应商发送最小推理请求（例如 `max_tokens: 16`），**可能产生少量额度消耗，或触发供应商的计费 / 限流策略**。请在了解自身套餐与计费规则的前提下使用；因检测产生的任何费用由使用者自行承担。
+- 检测会经本机 magpie 网关向所选供应商发送最小推理请求（例如 `max_tokens: 64` 的流式小任务），**可能产生少量额度消耗，或触发供应商的计费 / 限流策略**。请在了解自身套餐与计费规则的前提下使用；因检测产生的任何费用由使用者自行承担。
 - 检测结果仅反映**检测时刻**的即时可用性，不构成对任何供应商服务质量、稳定性或合规性的保证。因使用本插件产生的任何直接或间接损失，作者不承担责任。
-- 历史记录保存在本机配置目录的 `provider-health-history.json` 中，仅包含状态、模型、延迟、协议与报错摘要，**不含密钥**；用户可随时在页面内删除单条、勾选批量删除或一键清空。
+- 历史记录保存在本机配置目录的 `provider-health-history.json` 中，仅包含状态、模型、延迟、协议与报错摘要，**不含密钥**；用户可随时在页面内删除单条、勾选批量删除或一键清空。`provider-health-ledger.jsonl` 同样不含密钥与正文。
 - 请遵守所在地区的法律法规及供应商的服务条款。本软件按「现状」提供，不附带任何明示或默示担保，详见 [LICENSE](LICENSE)。
 
 ## License

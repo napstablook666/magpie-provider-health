@@ -1633,14 +1633,14 @@ test("文档一致性（介绍精简）：description 与 summary 中文且短�
   // ---- README.md 的「项目简介」整节：缩短但保留事实 ----
   const introZh = sectionOf(zh, "## 项目简介");
   assert.ok(introZh.length <= 420, `README.md「项目简介」应精简（≤ 420 字符），实际 ${introZh.length}`);
-  for (const needle of ["max_tokens: 16", "Responses", "Embeddings", "baseAPI", "127.0.0.1", "部分可用"]) {
+  for (const needle of ["max_tokens: 64", "Responses", "Embeddings", "baseAPI", "127.0.0.1", "部分可用"]) {
     assert.ok(introZh.includes(needle), `README.md「项目简介」缺少事实「${needle}」`);
   }
 
   // ---- README.en.md 的 Overview 整节：缩短但保留事实 ----
   const introEn = sectionOf(en, "## Overview");
   assert.ok(introEn.length <= 1000, `README.en.md「Overview」应精简（≤ 1000 字符），实际 ${introEn.length}`);
-  for (const needle of ["max_tokens: 16", "baseAPI", "127.0.0.1", "partial"]) {
+  for (const needle of ["max_tokens: 64", "baseAPI", "127.0.0.1", "partial"]) {
     assert.ok(introEn.includes(needle), `README.en.md「Overview」缺少事实「${needle}」`);
   }
 

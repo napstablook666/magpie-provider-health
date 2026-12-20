@@ -26,7 +26,7 @@ Sends a tiny request to each enabled provider — by default probing every model
 **Provider Health** is a magpie sidebar page plugin that checks, in one click, which providers actually work right now.
 
 - **What gets probed**: only the models you ticked in magpie (the ones the agent can see), or hand-picked models.
-- **How**: one minimal request (`max_tokens: 16`) per model through the local gateway, falling back across Chat / Responses / Messages / Gemini / Embeddings and preferring the protocol implied by the provider's `baseAPI`.
+- **How**: one tiny streaming request (`max_tokens: 64`, 8-second first-output timeout) per model through the local gateway, falling back across Chat / Responses / Messages / Gemini / Embeddings and preferring the protocol implied by the provider's `baseAPI`.
 - **How to read it**: results roll up per provider (`partial` when only some models work) and expand down to every model and protocol attempt, with latency and a truncated upstream error.
 - **Stays local**: binds to `127.0.0.1` only, never reads API keys, makes no external requests; check records can be deleted at any time.
 
@@ -36,7 +36,7 @@ Sends a tiny request to each enabled provider — by default probing every model
 This repository is an enhanced fork of [Qiqi-Cici/magpie-provider-health](https://github.com/Qiqi-Cici/magpie-provider-health) 0.1.2 that merges automatic checking into the original plugin:
 
 - **Auto health tab**: refreshes every provider's model catalogue, checks all or specified models, and automatically ticks the working ones, with scheduling, cancellation, progress and per-model details. The separate `magpie-provider-auto` plugin is no longer needed.
-- **Tiny streaming probe**: API-key providers are probed through the native gateway streaming route ("1+1，叮咚鸡", `max_tokens: 64`, 20-second timeout) for Chat / Responses / Anthropic / Gemini; subscription and plugin accounts fall back to CLI checks.
+- **Tiny streaming probe**: manual and automatic checks share the same streaming probe ("1+1=? 只回答数字，然后说：叮咚鸡", `max_tokens: 64`, 8-second first-output timeout) for Chat / Responses / Anthropic / Gemini; subscription and plugin accounts fall back to `magpie provider test`.
 - **Target-model mode**: enter model IDs or `*` wildcards to filter providers that list them and check only those models; successful models are appended to picks without removing existing selections.
 - **Model-name autocomplete**: both model inputs suggest matches for any fragment (for example `6.1` → `gpt-6.1-sol`) with keyboard navigation and provider hints.
 - **Inline run button**: the manual tab adds “立即检测 · N 个模型” next to the selected-model hint.
@@ -116,7 +116,7 @@ flowchart LR
 
     P -- "read theme/port, then navigate" --> S
     E -- "GET /v1/models" --> G
-    E -- "POST chat / responses / messages / gemini / embeddings<br/>concurrency 8 · per-attempt timeout 10–90 s (default 30 s) · max_tokens 16" --> G
+    E -- "streaming POST chat / responses / messages / gemini / embeddings<br/>concurrency 32 · provider AIMD 4–16 · first output 8 s · max_tokens 64" --> G
     G --> V
 ```
 
@@ -395,7 +395,7 @@ There are two ways to raise it: **on the page**, pick 10 / 30 / 60 / 90 seconds 
 <details>
 <summary><b>I set the timeout to 30 seconds — why did a provider still take over a minute?</b></summary>
 
-Because `timeoutMs` is the timeout of **one protocol attempt for one model**, not the total budget for a provider. When an attempt is judged a protocol/model mismatch (`status: "model"`, or HTTP 404 / 405 / 501), the probe retries with the next protocol — up to four times through `chat → responses → messages → gemini` — so the worst case stacks up to 4 × the timeout. In per-model mode a provider with N models has N such chains (concurrency 8, so wall time is roughly the queue length / 8 × a single attempt). The dropdown's `title` says the same thing on the page.
+Because `timeoutMs` is the timeout of **one protocol attempt for one model**, not the total budget for a provider. When an attempt is judged a protocol/model mismatch (`status: "model"`, or HTTP 404 / 405 / 501), the probe retries with the next protocol — up to four times through `chat → responses → messages → gemini` — so the worst case stacks up to 4 × the timeout. In per-model mode a provider with N models has N such chains (global concurrency 32, with a per-provider AIMD limit of 4→16; streaming attempts wait at most 8 s for the first output, capped by `timeoutMs`, while JSON / embeddings requests still use `timeoutMs`). The dropdown's `title` says the same thing on the page.
 
 </details>
 
@@ -434,7 +434,7 @@ The backend re-reads `/v1/models` at the start of every check anyway, so **a che
 <details>
 <summary><b>How many tokens / how much does one check cost?</b></summary>
 
-Every probe is a `max_tokens: 16` request — usually a few dozen tokens at most. In **per-model** mode each testable model you selected sends one request (32 providers with 100 models means roughly 100 requests and up); **quick mode** sends one per provider. Pay-per-token relays cost a negligible amount; pay-per-call channels consume that many calls. Disabled providers, providers without models and non-text-only providers send nothing, and image / video / speech models are skipped even in per-model mode. The hint line in the scope panel estimates the volume from the gateway's model counts — it is an upper bound, since non-text models are never requested — so check it before pressing **Check all**.
+Every probe is a `max_tokens: 64` tiny streaming task ("1+1=? 只回答数字，然后说：叮咚鸡") that stops at the first output — usually only a few dozen tokens at most. In **per-model** mode each testable model you selected sends one request (32 providers with 100 models means roughly 100 requests and up); **quick mode** sends one per provider. Pay-per-token relays cost a negligible amount; pay-per-call channels consume that many calls. Disabled providers, providers without models and non-text-only providers send nothing, and image / video / speech models are skipped even in per-model mode. The hint line in the scope panel estimates the volume from the gateway's model counts — it is an upper bound, since non-text models are never requested — so check it before pressing **Check all**.
 
 </details>
 
@@ -568,7 +568,7 @@ magpie-provider-health/
 
 ### Test coverage
 
-Eight test files, 163 cases, all run with `node --test` (plus one real-browser smoke pass over rendering and interaction):
+Eight test files, 167 cases, all run with `node --test` (plus one real-browser smoke pass over rendering and interaction):
 
 - **Unit tests** (`test/plugin.test.mjs`) — mapping HTTP status codes and error messages to statuses; model selection priority.
 - **End-to-end** (`test/plugin.test.mjs`) — local mock gateway covering every status and result ordering.
@@ -602,9 +602,9 @@ If this plugin helps you, a star on the repository is appreciated.
 ## Disclaimer
 
 - This project is an **independent third-party open-source plugin**. It is not affiliated with, endorsed by or partnered with the magpie project ([yetone/magpie](https://github.com/yetone/magpie)) or with any model provider; names such as "magpie" are used only to describe what this plugin is compatible with, and any trademarks remain the property of their respective owners.
-- A check sends minimal inference requests (for example `max_tokens: 16`) to the providers you selected through your local magpie gateway, which **may consume a small amount of quota or trigger billing / rate-limit policies**. Use it with a clear understanding of your own plan and billing rules; any cost incurred by running a check is the user's responsibility.
+- A check sends minimal inference requests (for example a `max_tokens: 64` tiny streaming probe) to the providers you selected through your local magpie gateway, which **may consume a small amount of quota or trigger billing / rate-limit policies**. Use it with a clear understanding of your own plan and billing rules; any cost incurred by running a check is the user's responsibility.
 - Results reflect availability **at the moment of the check only** and are not a guarantee of any provider's service quality, stability or compliance. The author accepts no liability for any direct or indirect loss arising from the use of this plugin.
-- Check records are stored in `provider-health-history.json` inside your local magpie config directory and contain only statuses, models, latencies, protocols and error summaries — **never API keys**. You can delete a single record, a selected batch or the whole file from the page at any time.
+- Check records are stored in `provider-health-history.json` inside your local magpie config directory and contain only statuses, models, latencies, protocols and error summaries — **never API keys**. You can delete a single record, a selected batch or the whole file from the page at any time. `provider-health-ledger.jsonl` likewise contains no keys or bodies.
 - Please comply with the laws of your jurisdiction and with each provider's terms of service. The software is provided "as is", without warranty of any kind, express or implied — see [LICENSE](LICENSE).
 
 ## License

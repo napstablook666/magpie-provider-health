@@ -171,14 +171,14 @@ async function waitForFinish(base, tries = 300) {
 }
 
 // 起网关 + 服务，跑一次全量检测，返回结果索引。
-async function runFullCheck(t, { providers, models = [], spec = {}, dispatch } = {}) {
+async function runFullCheck(t, { providers, models = [], spec = {}, dispatch, checkBody = {} } = {}) {
   const gateway = await createMockGateway({ models, dispatch: dispatch || scriptedDispatch(spec) });
   t.after(() => gateway.close());
   useGatewayAddr(t, `127.0.0.1:${gateway.port}`);
   const cfg = makeConfigDir(t, providers);
   const service = await startServiceFor(t, cfg);
 
-  const started = await postCheck(service.url, {});
+  const started = await postCheck(service.url, checkBody);
   assert.equal(started.status, 202);
   const state = await waitForFinish(service.url);
   assert.equal(state.running, false);
@@ -372,9 +372,9 @@ test("多协议：chat 成功即停止，只发一次 /v1/chat/completions", asy
   assert.equal(call.headers.authorization, "Bearer magpie");
   assert.deepEqual(call.body, {
     model: "mock-chat/chat-mini",
-    messages: [{ role: "user", content: "ping" }],
-    max_tokens: 16,
-    stream: false,
+    messages: [{ role: "user", content: "1+1=? 只回答数字，然后说：叮咚鸡" }],
+    max_tokens: 64,
+    stream: true,
   });
 });
 
@@ -404,7 +404,12 @@ test("多协议：chat 模型类失败 → 回退 responses 成功，不再尝�
   assert.deepEqual(gateway.paths(), ["/v1/chat/completions", "/v1/responses"]);
 
   const respCall = gateway.callFor("responses");
-  assert.deepEqual(respCall.body, { model: "mock-resp/resp-mini", input: "ping", max_output_tokens: 16 });
+  assert.deepEqual(respCall.body, {
+    model: "mock-resp/resp-mini",
+    input: "1+1=? 只回答数字，然后说：叮咚鸡",
+    max_output_tokens: 64,
+    stream: true,
+  });
 });
 
 test("多协议：chat / responses 都失败 → 回退 messages 成功，且带 anthropic-version 头", async (t) => {
@@ -434,8 +439,9 @@ test("多协议：chat / responses 都失败 → 回退 messages 成功，且带
   assert.equal(msgCall.headers.authorization, "Bearer magpie");
   assert.deepEqual(msgCall.body, {
     model: "mock-msg/msg-mini",
-    max_tokens: 16,
-    messages: [{ role: "user", content: "ping" }],
+    max_tokens: 64,
+    stream: true,
+    messages: [{ role: "user", content: "1+1=? 只回答数字，然后说：叮咚鸡" }],
   });
 });
 
@@ -479,8 +485,8 @@ test("多协议：前三种都失败 → 回退 gemini 成功，路径里的模�
 
   const gemCall = gateway.callFor("gemini");
   assert.deepEqual(gemCall.body, {
-    contents: [{ role: "user", parts: [{ text: "ping" }] }],
-    generationConfig: { maxOutputTokens: 16 },
+    contents: [{ role: "user", parts: [{ text: "1+1=? 只回答数字，然后说：叮咚鸡" }] }],
+    generationConfig: { maxOutputTokens: 64 },
   });
 });
 
@@ -1927,4 +1933,85 @@ test("前端样式（搜索与打磨）：.searchbar / mark.hit / .no-rows / sum
   assert.match(narrow, /\.searchbar\s*\{[^}]*flex-wrap:\s*wrap/, "窄屏下 .searchbar 应换行");
   assert.match(narrow, /\.searchbar\s*\{[^}]*max-width:\s*100%/, "窄屏下 .searchbar 应占满一行");
   assert.match(narrow, /\.search-input\s*\{[^}]*width:\s*100%/, "窄屏下 .search-input 应 100% 宽");
+});
+
+// ============================================================
+// 流式探测、账本与供应商级熔断（P0 / P1）
+// ============================================================
+test("流式探测：SSE 首个输出即判可用，账本记录尝试与汇总", async (t) => {
+  const sseChat = () =>
+    jsonRes(
+      200,
+      'data: {"choices":[{"delta":{"role":"assistant"}}]}\n\ndata: {"choices":[{"delta":{"content":"2"}}]}\n\ndata: [DONE]\n\n',
+      { "content-type": "text/event-stream" },
+    );
+  const { byId, cfg, gateway } = await runFullCheck(t, {
+    providers: [{ id: "mock-stream", name: "Stream", off: false }],
+    models: [chatModel("mock-stream", "stream-mini")],
+    spec: { "mock-stream": { chat: sseChat } },
+  });
+  const r = byId["mock-stream"];
+  assert.equal(r.status, "ok");
+  assert.equal(r.models[0].status, "ok");
+  assert.equal(r.models[0].protocol, "chat");
+  assert.equal(r.models[0].detail, "2");
+  assert.deepEqual(Object.keys(r.models[0].attempts[0]).sort(), ATTEMPT_KEYS);
+  assert.equal(gateway.calls[0].body.stream, true);
+
+  const { readLedgerStats, appendLedger } = _internal;
+  appendLedger(cfg, {
+    ts: new Date().toISOString(),
+    runId: "unit-latency",
+    kind: "attempt",
+    protocol: "chat",
+    transport: "stream",
+    resultClass: "ok",
+    latencyMs: 300,
+    firstTokenMs: 50,
+  });
+  const stats = readLedgerStats(cfg);
+  assert.equal(stats.summaries, 1, "一轮检测应写一条 summary");
+  assert.ok(stats.runs >= 1);
+  assert.ok(stats.attempts >= 2);
+  assert.ok(stats.byStatus.ok >= 2);
+  assert.ok(stats.latencyMs.count >= 2);
+  assert.ok(stats.firstTokenMs.count >= 1);
+  assert.ok(stats.firstTokenMs.p50 <= stats.firstTokenMs.p95, "p50 不应大于 p95");
+  assert.ok(stats.lastAt, "应记录最后一行的时间");
+});
+
+test("流式探测：SSE error 事件按错误体分类（不误判成可用）", async (t) => {
+  const sseError = () =>
+    jsonRes(200, 'data: {"error":{"message":"You exceeded your current quota","type":"insufficient_quota"}}\n\n', {
+      "content-type": "text/event-stream",
+    });
+  const { byId } = await runFullCheck(t, {
+    providers: [{ id: "mock-sse-err", name: "SSE Error", off: false }],
+    models: [chatModel("mock-sse-err", "err-mini")],
+    spec: { "mock-sse-err": { chat: sseError } },
+  });
+  const r = byId["mock-sse-err"];
+  assert.equal(r.status, "quota");
+  assert.equal(r.models[0].status, "quota");
+  assert.match(r.models[0].detail, /quota/i);
+});
+
+test("供应商级熔断：连续 429 后剩余模型不再发请求并标记限流", async (t) => {
+  const models = Array.from({ length: 6 }, (_, i) => chatModel("mock-429", "m" + (i + 1)));
+  const rate429 = () => jsonRes(429, { error: { message: "Rate limit reached" } }, { "retry-after": "0" });
+  const { byId, gateway, cfg } = await runFullCheck(t, {
+    providers: [{ id: "mock-429", name: "Rate Limited", off: false }],
+    models,
+    spec: { "mock-429": { chat: rate429 } },
+    checkBody: { mode: "selected" },
+  });
+  const r = byId["mock-429"];
+  assert.equal(r.status, "rate");
+  assert.equal(r.models.length, 6);
+  assert.ok(r.models.every((m) => m.status === "rate"), "剩余模型都应标为限流");
+  assert.ok(gateway.calls.length < 6, "熔断后不应再为剩余模型发请求");
+  assert.ok(gateway.calls.length >= 2, "至少应发出触发熔断的请求");
+  assert.ok(r.models.some((m) => /熔断/.test(m.detail)), "被熔断的模型详情应说明熔断");
+  const stats = _internal.readLedgerStats(cfg);
+  assert.ok(stats.byStatus.rate >= 2);
 });

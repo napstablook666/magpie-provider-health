@@ -5,12 +5,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _internal } from "../lib/server.mjs";
 import { isExcludedProvider, modelMatchesPattern, targetCandidates } from "../lib/auto-magpie.mjs";
+import { Runner } from "../lib/auto-runner.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -110,4 +111,46 @@ test("自动体检同样跳过 API 签到，并保留指定模型通配匹配", 
 
   const picked = targetCandidates(["other", "gpt-6.1-sol", "gpt-6.1-sol-fast", "claude"], ["gpt-6.1-sol"]);
   assert.deepEqual(picked, ["gpt-6.1-sol"]);
+});
+
+test("自动体检计数守恒：tested/untested/skipped 不丢模型，历史详情按 runId 读取", () => {
+  const dir = mkdtempSync(join(tmpdir(), "provider-health-counts-"));
+  try {
+    const runner = new Runner({ configDir: dir, options: {}, log: () => {}, nominalPort: null });
+    runner.load({ dry: true });
+    const summary = { modelsTotal: 6 };
+    const candidates = ["a", "b", "c", "d", "e", "f"];
+    const results = new Map([
+      ["a", { kind: "ok" }],
+      ["b", { kind: "fail" }],
+      ["c", { kind: "unknown" }],
+      ["d", { kind: "skip" }],
+    ]);
+    runner._applyCounts(summary, candidates, results);
+    assert.equal(summary.tested, 4);
+    assert.equal(summary.untested, 2);
+    assert.equal(summary.ok, 1);
+    assert.equal(summary.failed, 1);
+    assert.equal(summary.unknown, 1);
+    assert.equal(summary.skipped, 1);
+    assert.equal(
+      summary.ok + summary.failed + summary.unknown + summary.skipped + summary.untested,
+      summary.modelsTotal,
+      "各类计数之和应等于候选总数",
+    );
+
+    const detailsDir = join(dir, "provider-auto-details");
+    mkdirSync(detailsDir, { recursive: true });
+    writeFileSync(
+      join(detailsDir, "run-abc.json"),
+      JSON.stringify({ runId: "run-abc", providers: { p: { id: "p", models: [{ id: "m1", kind: "ok" }] } } }),
+      "utf8",
+    );
+    const doc = runner.getDetails("run-abc");
+    assert.equal(doc.missing, undefined);
+    assert.equal(doc.providers.p.models[0].id, "m1");
+    assert.equal(runner.getDetails("../evil").missing, true, "非法 runId 不应越界读取");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
