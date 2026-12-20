@@ -724,11 +724,74 @@ h1 {
 .model-scope { flex: none; }
 .model-actions { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 /* 模型搜索框沿用 .search-input 的外观，但这里没有放大镜图标，去掉左侧留白 */
-.search-input.model-search {
+.model-search-wrap {
+  position: relative;
   flex: 1 1 220px;
-  width: auto;
+  min-width: 0;
+}
+.search-input.model-search {
+  width: 100%;
   min-width: 0;
   padding: 7px 11px;
+}
+/* 模型名自动补全下拉：跟随搜索框，深色/浅色主题均走变量 */
+.model-suggest {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: var(--sp-1);
+  background: var(--panel-2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  box-shadow: var(--shadow-2);
+}
+.model-suggest-item {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: var(--fs-md);
+  text-align: left;
+  cursor: pointer;
+}
+.model-suggest-item:hover,
+.model-suggest-item.active {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+.model-suggest-name {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+.model-suggest-name mark {
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+  color: inherit;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+.model-suggest-prov {
+  flex: none;
+  max-width: 42%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.model-suggest-empty {
+  padding: 7px 9px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
 }
 .model-count-tip { color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
 
@@ -857,8 +920,18 @@ h1 {
   text-transform: uppercase;
   color: var(--muted);
 }
-.mode-hint {
+.mode-hint-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  flex-wrap: wrap;
   margin: var(--sp-3) 0 0;
+}
+.mode-hint-row .mode-hint {
+  flex: 1 1 260px;
+  margin: 0;
+}
+.mode-hint {
   padding: var(--sp-2) var(--sp-3);
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
@@ -867,6 +940,24 @@ h1 {
   font-size: var(--fs-sm);
   line-height: 1.55;
 }
+.mode-run {
+  flex: 0 0 auto;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line));
+  border-radius: var(--r-pill);
+  background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 62%, var(--accent-2)));
+  color: var(--on-accent);
+  padding: 6px 16px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: var(--shadow-1), 0 6px 16px color-mix(in srgb, var(--accent) 24%, transparent);
+}
+.mode-run:hover:not(:disabled) { filter: brightness(1.07); transform: translateY(-1px); }
+.mode-run:active:not(:disabled) { transform: translateY(0); }
+.mode-run:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mode-run:disabled { opacity: .55; cursor: default; filter: none; transform: none; box-shadow: none; }
+.mode-run.busy { opacity: .8; cursor: progress; }
+.mode-run[hidden] { display: none; }
 .mode-hint:empty { display: none; }
 
 /* ---- 检测设置栏（自动保存状态 + 恢复默认）---- */
@@ -1463,6 +1554,7 @@ mark.hit {
   .searchbar { max-width: 100%; flex-wrap: wrap; }
   .search-input { width: 100%; }
   /* 自定义模型检测面板：工具行换行、搜索框占满一行，模型 chips 自动换行不横向溢出 */
+  .model-search-wrap { flex: 1 1 100%; width: 100%; max-width: 100%; }
   .search-input.model-search { flex: 1 1 100%; width: 100%; max-width: 100%; }
   .model-tools { flex-wrap: wrap; }
   .model-list { max-height: 220px; }
@@ -1521,3 +1613,7 @@ mark.hit {
     transition-duration: .001ms !important;
   }
 }
+
+/* ---- 自动体检（合并自 magpie-provider-auto）---- */
+.panel-auto { padding: 0; overflow: hidden; }
+.auto-frame { display: block; width: 100%; height: 760px; min-height: 640px; border: 0; border-radius: var(--r-lg); background: transparent; }

@@ -43,6 +43,7 @@
   const modeSelected = $("mode-selected");
   const modeRep = $("mode-rep");
   const modeHint = $("mode-hint");
+  const modeRunBtn = $("mode-run");
   // 超时设置 / 刷新模型 / 自定义模型检测面板
   const timeoutSelect = $("timeout-select");
   const refreshModels = $("refresh-models");
@@ -51,6 +52,7 @@
   const modelScopeAll = $("model-scope-all");
   const modelScopeOn = $("model-scope-on");
   const modelSearchInput = $("model-search");
+  const modelSuggest = $("model-suggest");
   const modelAll = $("model-all");
   const modelNone = $("model-none");
   const modelCount = $("model-count");
@@ -71,6 +73,9 @@
   const tabHistory = $("tab-history");
   const panelRun = $("panel-run");
   const panelHistory = $("panel-history");
+  const tabAuto = $("tab-auto");
+  const panelAuto = $("panel-auto");
+  const autoFrame = $("auto-frame");
 
   // 检测记录（历史）
   const histListView = $("history-list-view");
@@ -383,6 +388,11 @@
   let modelScope = "all";
   let modelPanelOpen = false;
   let modelSearch = "";
+  // 模型名自动补全：本地目录（providers.json / plugin-providers.json / 实时模型缓存）聚合结果。
+  let modelCatalog = [];
+  let modelCatalogLoaded = false;
+  let suggestItems = [];
+  let suggestIndex = -1;
   let modelNote = "";
   let refreshingModels = false;
   // 供应商 chips 是否展开（供应商多时默认只显示约 2 行）
@@ -1175,6 +1185,171 @@
     return out;
   }
 
+  // ---- 模型名自动补全 ----
+  // 候选来源：服务端 /api/model-catalog（本地已知的全部模型 ID）+ 当前网关里已读到的模型。
+  function buildSuggestionCatalog() {
+    const map = new Map();
+    const add = (id, providerName) => {
+      const name = typeof id === "string" ? id.trim() : "";
+      if (!name) return;
+      if (!map.has(name)) map.set(name, new Set());
+      if (providerName) map.get(name).add(providerName);
+    };
+    for (const item of modelCatalog) {
+      if (!item || typeof item.id !== "string") continue;
+      add(item.id, "");
+      for (const p of Array.isArray(item.providers) ? item.providers : []) add(item.id, p);
+    }
+    for (const p of providers) {
+      for (const m of Array.isArray(p.models) ? p.models : []) {
+        const shortId = m.id.startsWith(p.id + "/") ? m.id.slice(p.id.length + 1) : m.id;
+        add(shortId, p.name || p.id);
+      }
+    }
+    return map;
+  }
+
+  async function loadModelCatalog() {
+    try {
+      const res = await fetch("api/model-catalog", { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const body = await res.json();
+      modelCatalog = Array.isArray(body && body.models) ? body.models : [];
+    } catch {
+      modelCatalog = [];
+    } finally {
+      modelCatalogLoaded = true;
+    }
+    if (document.activeElement === modelSearchInput && modelSearchInput.value.trim()) renderModelSuggest();
+  }
+
+  function closeModelSuggest() {
+    if (!modelSuggest) return;
+    modelSuggest.hidden = true;
+    modelSuggest.replaceChildren();
+    modelSearchInput.setAttribute("aria-expanded", "false");
+    modelSearchInput.removeAttribute("aria-activedescendant");
+    suggestItems = [];
+    suggestIndex = -1;
+  }
+
+  function setSuggestActive(index) {
+    const buttons = Array.from(modelSuggest.querySelectorAll(".model-suggest-item"));
+    if (!buttons.length) return;
+    suggestIndex = ((index % buttons.length) + buttons.length) % buttons.length;
+    buttons.forEach((btn, i) => btn.classList.toggle("active", i === suggestIndex));
+    const active = buttons[suggestIndex];
+    if (!active) return;
+    modelSearchInput.setAttribute("aria-activedescendant", active.id);
+    if (typeof active.scrollIntoView === "function") active.scrollIntoView({ block: "nearest" });
+  }
+
+  function renderModelSuggest() {
+    if (!modelSuggest) return;
+    const q = modelSearchInput.value.trim().toLowerCase();
+    if (!q || modelSearchInput.disabled) {
+      closeModelSuggest();
+      return;
+    }
+    const catalog = buildSuggestionCatalog();
+    const scored = [];
+    for (const [id, names] of catalog) {
+      const low = id.toLowerCase();
+      const at = low.indexOf(q);
+      if (at < 0) continue;
+      const boundary = at === 0 || /[\/\-_.\s@]/.test(low[at - 1]);
+      scored.push({ id, providers: Array.from(names), rank: at === 0 ? 0 : boundary ? 1 : 2, len: id.length });
+    }
+    scored.sort(
+      (a, b) =>
+        a.rank - b.rank ||
+        a.len - b.len ||
+        a.id.localeCompare(b.id, undefined, { numeric: true, sensitivity: "base" }),
+    );
+    const items = scored.slice(0, 30);
+    suggestItems = items;
+    suggestIndex = -1;
+    modelSuggest.replaceChildren();
+    if (!items.length) {
+      const empty = document.createElement("div");
+      empty.className = "model-suggest-empty";
+      empty.textContent = modelCatalogLoaded
+        ? "没有匹配的模型名，按回车可直接使用输入的模型名"
+        : "正在读取模型目录…";
+      modelSuggest.appendChild(empty);
+      modelSuggest.hidden = false;
+      modelSearchInput.setAttribute("aria-expanded", "true");
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    items.forEach((item, i) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "model-suggest-item";
+      btn.id = "model-suggest-opt-" + i;
+      btn.setAttribute("role", "option");
+      btn.dataset.id = item.id;
+
+      const nameEl = document.createElement("span");
+      nameEl.className = "model-suggest-name";
+      const at = item.id.toLowerCase().indexOf(q);
+      if (at >= 0) {
+        nameEl.append(document.createTextNode(item.id.slice(0, at)));
+        const mark = document.createElement("mark");
+        mark.textContent = item.id.slice(at, at + q.length);
+        nameEl.append(mark, document.createTextNode(item.id.slice(at + q.length)));
+      } else {
+        nameEl.textContent = item.id;
+      }
+
+      const provEl = document.createElement("span");
+      provEl.className = "model-suggest-prov";
+      const provText = item.providers.slice(0, 3).join(" · ") + (item.providers.length > 3 ? " 等" : "");
+      provEl.textContent = provText;
+      provEl.title = item.providers.join(" · ");
+
+      btn.append(nameEl, provEl);
+      btn.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        chooseModelSuggestion(item.id);
+      });
+      btn.addEventListener("mousemove", () => {
+        if (suggestIndex !== i) setSuggestActive(i);
+      });
+      frag.appendChild(btn);
+    });
+    modelSuggest.appendChild(frag);
+    modelSuggest.hidden = false;
+    modelSearchInput.setAttribute("aria-expanded", "true");
+  }
+
+  function chooseModelSuggestion(id) {
+    modelSearchInput.value = id;
+    modelSearch = id;
+    closeModelSuggest();
+    // 当前网关里已有同名模型 chips 时直接勾选（多个供应商同名模型会一起勾上）。
+    const needle = id.toLowerCase();
+    let added = 0;
+    for (const { models } of scopedModelEntries()) {
+      for (const m of models) {
+        if (m.kind === "nontext") continue;
+        const key = m.id.toLowerCase();
+        if (key === needle || key.endsWith("/" + needle)) {
+          selectedModels.add(m.id);
+          added++;
+        }
+      }
+    }
+    if (added > 0) {
+      modelNote = "";
+      onModelsChanged();
+    } else {
+      modelNote = "模型 " + id + " 暂不在当前网关列表：请刷新模型，或先在 Magpie 中勾选该模型";
+      renderModelList();
+      updatePickerMeta();
+    }
+  }
+
   // 模型来源范围分段按钮的激活态（#model-scope-all / #model-scope-on）。
   function syncModelScopeButtons(runningArg) {
     const running = typeof runningArg === "boolean" ? runningArg : isRunning();
@@ -1281,6 +1456,7 @@
       ? "已选 " + keys.length + " 个模型 · " + (modelScope === "enabled" ? "仅启用的供应商" : "不限供应商")
       : "未指定：将检测所选供应商的全部已勾选模型";
     modelSearchInput.disabled = running;
+    if (running) closeModelSuggest();
     modelAll.disabled = running;
     modelNone.disabled = running || keys.length === 0;
     // 已选模型常驻列表始终同步（不受面板展开 / 收起影响）。
@@ -1501,6 +1677,18 @@
   // 主按钮文案：指定模型时「检测 N 个模型」；否则全选「一键检测」、子集「检测所选 (N)」、未选禁用；运行中「检测中…」。
   // 运行中按钮仍可点击（点击只切回「本次结果」页，不会重复启动检测）。
   function syncRunButton() {
+    syncMainRunButton();
+    const chosen = effectiveModelKeys();
+    modeRunBtn.hidden = chosen.length === 0;
+    if (modeRunBtn.hidden) return;
+    modeRunBtn.disabled = runBtn.disabled;
+    modeRunBtn.classList.toggle("busy", runBtn.classList.contains("busy"));
+    modeRunBtn.textContent = runBtn.classList.contains("busy")
+      ? "检测中…"
+      : "立即检测 · " + chosen.length + " 个模型";
+  }
+
+  function syncMainRunButton() {
     if (isRunning()) {
       runBtn.disabled = false;
       runBtn.classList.add("busy");
@@ -1629,6 +1817,7 @@
       updateQuickButtons();
       updatePickerMeta();
       renderModelList();
+      loadModelCatalog();
     }
   }
 
@@ -1905,15 +2094,24 @@
 
   // ---- 标签页 ----
   function switchTab(tab) {
-    activeTab = tab === "history" ? "history" : "run";
+    activeTab = tab === "history" ? "history" : tab === "auto" ? "auto" : "run";
+    const isRun = activeTab === "run";
     const isHist = activeTab === "history";
-    tabRun.classList.toggle("active", !isHist);
+    const isAuto = activeTab === "auto";
+    tabRun.classList.toggle("active", isRun);
     tabHistory.classList.toggle("active", isHist);
-    tabRun.setAttribute("aria-selected", String(!isHist));
+    tabAuto.classList.toggle("active", isAuto);
+    tabRun.setAttribute("aria-selected", String(isRun));
     tabHistory.setAttribute("aria-selected", String(isHist));
-    panelRun.hidden = isHist;
+    tabAuto.setAttribute("aria-selected", String(isAuto));
+    panelRun.hidden = !isRun;
     panelHistory.hidden = !isHist;
+    panelAuto.hidden = !isAuto;
     if (isHist) loadHistory();
+    if (isAuto && (!autoFrame.getAttribute("src") || autoFrame.getAttribute("src") === "about:blank")) {
+      const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
+      autoFrame.src = "auto.html?theme=" + encodeURIComponent(theme);
+    }
   }
 
   // ---- 检测记录 ----
@@ -2383,6 +2581,9 @@
   }
 
   // ---- 事件绑定 ----
+  modeRunBtn.addEventListener("click", () => {
+    if (!modeRunBtn.disabled) runBtn.click();
+  });
   runBtn.addEventListener("click", async () => {
     // 检测进行中点击按钮：只是从记录页切回「本次结果」，不会重复启动检测。
     if (isRunning()) {
@@ -2513,14 +2714,49 @@
   modelSearchInput.addEventListener("input", () => {
     modelSearch = modelSearchInput.value;
     renderModelList();
+    renderModelSuggest();
   });
 
   modelSearchInput.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || !modelSearchInput.value) return;
-    e.preventDefault();
-    modelSearchInput.value = "";
-    modelSearch = "";
-    renderModelList();
+    const open = !!(modelSuggest && !modelSuggest.hidden);
+    if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      if (!suggestItems.length) return;
+      e.preventDefault();
+      const step = e.key === "ArrowDown" ? 1 : -1;
+      setSuggestActive(suggestIndex < 0 ? (step > 0 ? 0 : suggestItems.length - 1) : suggestIndex + step);
+      return;
+    }
+    if (open && (e.key === "Enter" || e.key === "Tab")) {
+      if (suggestIndex >= 0 && suggestItems[suggestIndex]) {
+        e.preventDefault();
+        chooseModelSuggestion(suggestItems[suggestIndex].id);
+        return;
+      }
+      if (e.key === "Enter" && suggestItems.length && modelSearch.trim()) {
+        e.preventDefault();
+        chooseModelSuggestion(suggestItems[0].id);
+        return;
+      }
+    }
+    if (e.key === "Escape") {
+      if (open) {
+        e.preventDefault();
+        closeModelSuggest();
+        return;
+      }
+      if (!modelSearchInput.value) return;
+      e.preventDefault();
+      modelSearchInput.value = "";
+      modelSearch = "";
+      renderModelList();
+    }
+  });
+
+  modelSearchInput.addEventListener("blur", () => {
+    // 延迟关闭，让选项上的 mousedown 先完成选择。
+    setTimeout(() => {
+      if (document.activeElement !== modelSearchInput) closeModelSuggest();
+    }, 120);
   });
 
   modelAll.addEventListener("click", () => {
@@ -2579,6 +2815,14 @@
 
   tabRun.addEventListener("click", () => switchTab("run"));
   tabHistory.addEventListener("click", () => switchTab("history"));
+  tabAuto.addEventListener("click", () => switchTab("auto"));
+  window.addEventListener("message", (event) => {
+    if (event.source !== autoFrame.contentWindow) return;
+    const data = event.data;
+    if (!data || data.type !== "magpie-auto-height") return;
+    const height = Math.max(640, Math.min(Number(data.height) || 760, 8000));
+    autoFrame.style.height = height + "px";
+  });
   histBack.addEventListener("click", closeDetail);
 
   histCheckAll.addEventListener("change", () => {
@@ -2659,6 +2903,7 @@
 
   // ---- 初始化 ----
   (async () => {
+    loadModelCatalog();
     // 供应商列表与检测设置并行拉取：设置要等供应商列表就绪后再应用（只应用一次，且不触发保存）。
     const [providersResult, settingsResult] = await Promise.all([
       fetchProviders()

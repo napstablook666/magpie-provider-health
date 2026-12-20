@@ -1,0 +1,1226 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>供应商自动体检</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f4f2ec;
+    --panel: #ebe8df;
+    --card: #ffffff;
+    --line: #e2ded4;
+    --line-strong: #d3cec1;
+    --ink: #1f211e;
+    --muted: #686c64;
+    --faint: #979a92;
+    --accent: #2e6b57;
+    --accent-ink: #ffffff;
+    --accent-soft: #e2efe9;
+    --good: #23694f;
+    --good-soft: #e0f0e8;
+    --warn: #96570f;
+    --warn-soft: #f7ebd6;
+    --bad: #a43a2d;
+    --bad-soft: #f7e3de;
+    --muted-soft: #ecebe6;
+    --code-bg: #1b1e1a;
+    --code-ink: #d9ded6;
+    --shadow: 0 1px 2px rgba(30, 32, 28, .04), 0 8px 24px -18px rgba(30, 32, 28, .28);
+  }
+  html[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #121411;
+    --panel: #191c18;
+    --card: #1d201c;
+    --line: #2c312b;
+    --line-strong: #3a4039;
+    --ink: #e9e7df;
+    --muted: #a3a79e;
+    --faint: #7c8178;
+    --accent: #67b598;
+    --accent-ink: #0f1c17;
+    --accent-soft: #1f3329;
+    --good: #7fcfae;
+    --good-soft: #1e342a;
+    --warn: #e0a35c;
+    --warn-soft: #3a2b17;
+    --bad: #e58a7d;
+    --bad-soft: #3b211d;
+    --muted-soft: #262a25;
+    --code-bg: #101210;
+    --code-ink: #c9cfc6;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 26px -18px rgba(0, 0, 0, .7);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font: 14px/1.55 "Segoe UI Variable", "Segoe UI", "Noto Sans SC", "Microsoft YaHei UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  code, .mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 26px 22px 48px; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
+  .brand { display: flex; align-items: center; gap: 13px; min-width: 0; }
+  .brand img { width: 40px; height: 40px; border-radius: 10px; flex: none; }
+  h1 { margin: 0; font-size: 21px; font-weight: 650; letter-spacing: -.01em; line-height: 1.25; }
+  .sub { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+  .top-right { display: flex; align-items: center; gap: 8px; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 10px; border-radius: 999px;
+    font-size: 12px; font-weight: 600; line-height: 1.5; white-space: nowrap;
+    background: var(--muted-soft); color: var(--muted);
+  }
+  .badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .85; }
+  .badge.good { background: var(--good-soft); color: var(--good); }
+  .badge.info { background: var(--accent-soft); color: var(--accent); }
+  .badge.warn { background: var(--warn-soft); color: var(--warn); }
+  .badge.bad { background: var(--bad-soft); color: var(--bad); }
+  .badge.muted { background: var(--muted-soft); color: var(--muted); }
+  button {
+    border: 1px solid var(--line-strong); background: var(--card); color: var(--ink);
+    padding: 7px 14px; border-radius: 9px; font-weight: 550; cursor: pointer;
+    transition: background .15s, border-color .15s, opacity .15s;
+  }
+  button:hover:not(:disabled) { background: var(--panel); }
+  button:focus-visible, input:focus-visible, select:focus-visible, tr[data-id]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  button.primary:hover:not(:disabled) { background: var(--accent); filter: brightness(1.06); }
+  button.danger { color: var(--bad); border-color: var(--bad); background: transparent; }
+  button.danger:hover:not(:disabled) { background: var(--bad-soft); }
+  button.ghost { border-color: transparent; background: transparent; color: var(--muted); padding: 6px 10px; }
+  button.ghost:hover:not(:disabled) { background: var(--panel); color: var(--ink); }
+  .stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 13px; padding: 13px 15px 12px; box-shadow: var(--shadow); min-width: 0; }
+  .stat .k { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 5px; }
+  .stat .v { font-size: 24px; font-weight: 650; letter-spacing: -.02em; line-height: 1.25; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .stat .v small { font-size: 13px; font-weight: 500; color: var(--faint); letter-spacing: 0; }
+  .stat .d { color: var(--faint); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+  .stat.good .v { color: var(--good); }
+  .stat.bad .v { color: var(--bad); }
+  .stat.warn .v { color: var(--warn); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); margin-bottom: 14px; }
+  .card-pad { padding: 16px 18px; }
+  .controls { display: grid; gap: 13px; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .row.between { justify-content: space-between; }
+  .hint { color: var(--muted); font-size: 12.5px; margin: 0; }
+  .hint strong { color: var(--ink); font-weight: 600; }
+  .field { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+  .field input[type="number"], .field select, .field input[type="text"] {
+    background: var(--bg); border: 1px solid var(--line-strong); border-radius: 7px; padding: 4px 8px; color: var(--ink);
+  }
+  .field input[type="number"] { width: 68px; }
+  .field select { padding-right: 22px; }
+  details.advanced { border-top: 1px solid var(--line); padding-top: 12px; }
+  details.advanced summary { cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 550; user-select: none; width: fit-content; }
+  details.advanced summary:hover { color: var(--ink); }
+  .adv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px 18px; margin-top: 12px; }
+  .toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; user-select: none; }
+  .toggle input { appearance: none; -webkit-appearance: none; width: 34px; height: 20px; border-radius: 999px; background: var(--line-strong); position: relative; cursor: pointer; transition: background .15s; flex: none; margin: 0; }
+  .toggle input::after { content: ""; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #fff; top: 2px; left: 2px; transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+  .toggle input:checked { background: var(--accent); }
+  .toggle input:checked::after { transform: translateX(14px); }
+  .toggle input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .adv-full { grid-column: 1 / -1; }
+  .adv-full input[type="text"] { flex: 1; min-width: 220px; padding: 6px 9px; }
+  .target-box { display: grid; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+  .target-box[hidden] { display: none; }
+  .target-box .field { white-space: normal; flex-wrap: wrap; }
+  .target-input-wrap { position: relative; flex: 1; min-width: 220px; display: flex; }
+  .target-input-wrap input { width: 100%; }
+  .target-suggest {
+    position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; right: 0; max-height: 240px; overflow-y: auto;
+    padding: 4px; background: var(--card); border: 1px solid var(--line-strong); border-radius: 9px; box-shadow: var(--shadow);
+    display: flex; flex-direction: column; gap: 2px;
+  }
+  .target-suggest[hidden] { display: none; }
+  .target-suggest-item {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 10px; width: 100%; padding: 6px 8px;
+    border: 0; border-radius: 6px; background: transparent; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+  }
+  .target-suggest-item:hover, .target-suggest-item.active { background: var(--accent-soft); color: var(--ink); }
+  .target-suggest-name { overflow-wrap: anywhere; }
+  .target-suggest-name mark { background: transparent; color: var(--accent); font-weight: 650; }
+  .target-suggest-prov { flex: none; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11.5px; }
+  .target-suggest-empty { padding: 6px 8px; color: var(--muted); font-size: 12px; }
+  .save-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); margin-left: 6px; vertical-align: 1px; }
+  .scope-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 12px; }
+  .progress-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 9px; }
+  .progress-head h2, .results-head h2 { margin: 0; font-size: 15px; font-weight: 650; }
+  .progress-title { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+  .progress-meta { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .bar { height: 8px; border-radius: 999px; background: var(--muted-soft); overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width .4s ease; }
+  .bar.done i { background: var(--good); }
+  .bar.cancelled i, .bar.error i { background: var(--faint); }
+  .active { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .active:empty { display: none; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 550; }
+  .chip::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+  pre.log {
+    margin: 11px 0 0; padding: 11px 13px; border-radius: 9px; background: var(--code-bg); color: var(--code-ink);
+    font: 12px/1.6 ui-monospace, "Cascadia Code", Consolas, monospace; max-height: 190px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+  }
+  .results-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 15px 18px 12px; }
+  .tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 2px; gap: 1px; }
+  .seg button { border: 0; background: transparent; padding: 4px 10px; border-radius: 7px; font-size: 12.5px; color: var(--muted); font-weight: 550; }
+  .seg button:hover { background: var(--panel); }
+  .seg button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+  input.search { background: var(--bg); border: 1px solid var(--line-strong); border-radius: 8px; padding: 5px 10px; width: 170px; }
+  .table-wrap { overflow-x: auto; border-top: 1px solid var(--line); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; color: var(--muted); font-size: 11.5px; font-weight: 600; letter-spacing: .02em; padding: 9px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; background: var(--card); }
+  th:first-child, td:first-child { padding-left: 18px; }
+  th:last-child, td:last-child { padding-right: 18px; }
+  td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  tbody tr:last-child td { border-bottom: 0; }
+  tr[data-id] { cursor: pointer; }
+  tr[data-id]:hover td { background: var(--panel); }
+  tr[data-id].expanded td { background: var(--panel); border-bottom-color: transparent; }
+  .pname { font-weight: 600; }
+  .pid { color: var(--faint); font-size: 11.5px; margin-top: 1px; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .num.ok { color: var(--good); font-weight: 600; }
+  .num.fail { color: var(--bad); font-weight: 600; }
+  .num.unknown { color: var(--warn); font-weight: 600; }
+  .num.zero { color: var(--faint); }
+  .picks.changed { color: var(--accent); font-weight: 600; }
+  .chev { display: inline-block; color: var(--faint); transition: transform .15s; font-size: 11px; }
+  tr.expanded .chev { transform: rotate(90deg); }
+  tr.detail-row td { padding: 0 18px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .detail { border: 1px solid var(--line); border-radius: 10px; background: var(--card); overflow: hidden; }
+  .detail-head { padding: 9px 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); border-bottom: 1px solid var(--line); }
+  .detail-head b { color: var(--ink); font-weight: 600; }
+  .detail-err { margin: 0; padding: 8px 12px; color: var(--bad); background: var(--bad-soft); font-size: 12.5px; border-bottom: 1px solid var(--line); }
+  .detail table { font-size: 12.5px; }
+  .detail th { background: var(--card); padding: 7px 10px; }
+  .detail td { padding: 6px 10px; }
+  .detail td:first-child, .detail th:first-child { padding-left: 12px; }
+  .detail td:last-child, .detail th:last-child { padding-right: 12px; }
+  .detail .err-text { color: var(--muted); word-break: break-word; max-width: 460px; }
+  .empty { padding: 34px 18px; text-align: center; color: var(--muted); font-size: 13px; }
+  .history { background: transparent; box-shadow: none; }
+  .history summary { cursor: pointer; padding: 10px 4px; color: var(--muted); font-size: 13px; font-weight: 550; user-select: none; width: fit-content; }
+  .history summary:hover { color: var(--ink); }
+  .history-list { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 4px 14px; margin-top: 2px; }
+  .hrow { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--muted); flex-wrap: wrap; }
+  .hrow:last-child { border-bottom: 0; }
+  .hrow .when { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .foot { color: var(--faint); font-size: 12px; margin: 18px 4px 0; display: grid; gap: 4px; }
+  .foot code { word-break: break-all; }
+  .toast { position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 14px); background: var(--ink); color: var(--bg); padding: 9px 16px; border-radius: 10px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; max-width: min(90vw, 520px); text-align: center; z-index: 50; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast.err { background: var(--bad); color: #fff; }
+  @media (max-width: 860px) {
+    .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .wrap { padding: 18px 14px 36px; }
+  }
+  @media (max-width: 560px) {
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .stat:last-child { grid-column: 1 / -1; }
+    .stat .v { font-size: 21px; }
+    .wrap { padding: 14px 10px 30px; }
+    .card-pad { padding: 14px 14px; }
+    .results-head { padding: 13px 14px 10px; }
+  }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header class="top">
+    <div class="brand">
+      <img src="auto-icon.svg" alt="">
+      <div>
+        <h1>供应商自动体检</h1>
+        <p class="sub">刷新模型目录 · 全量 / 指定模型检测 · 自动勾选可用模型</p>
+      </div>
+    </div>
+    <div class="top-right">
+      <span id="leaderBadge" class="badge muted">连接中…</span>
+      <button id="refreshBtn" class="ghost" type="button" title="立即刷新页面数据">刷新</button>
+    </div>
+  </header>
+
+  <section class="stats" aria-label="本轮统计">
+    <div class="stat"><div class="k">供应商</div><div class="v" id="stProviders">–</div><div class="d" id="stProvidersSub">尚未运行</div></div>
+    <div class="stat"><div class="k">候选模型</div><div class="v" id="stTotal">–</div><div class="d">目录 + 当前勾选</div></div>
+    <div class="stat good"><div class="k">可用</div><div class="v" id="stOk">–</div><div class="d">检测通过</div></div>
+    <div class="stat bad"><div class="k">不可用</div><div class="v" id="stFail">–</div><div class="d">明确失败</div></div>
+    <div class="stat warn"><div class="k">未判定</div><div class="v" id="stUnknown">–</div><div class="d">超时 / 限流 / 未测</div></div>
+  </section>
+
+  <section class="card card-pad controls">
+    <div class="row between">
+      <div class="row">
+        <button id="runBtn" class="primary" type="button">立即运行一次</button>
+        <button id="cancelBtn" class="danger" type="button" hidden>取消运行</button>
+        <span id="runNote" class="hint"></span>
+      </div>
+    </div>
+
+    <div class="row between">
+      <label class="toggle"><input id="auto" type="checkbox"> 自动运行</label>
+      <span class="field">每隔 <input id="interval" type="number" min="1" max="168" step="1" inputmode="numeric"> 小时</span>
+      <span id="nextRun" class="hint"></span>
+    </div>
+
+    <details class="advanced">
+      <summary>高级设置</summary>
+      <fieldset id="settingsFieldset" style="border:0;padding:0;margin:0;min-width:0">
+        <div class="adv-grid">
+          <label class="field adv-full">检测模式 <select id="mode"><option value="all">全量模型：刷新后检测全部候选</option><option value="target">指定模型：刷新后只找并检测这些模型</option></select></label>
+          <div id="targetBox" class="adv-full target-box" hidden>
+            <label class="field">指定模型 <span class="target-input-wrap"><input id="targetModels" type="text" placeholder="模型 ID，逗号或空格分隔，支持 * 通配，例如 gpt-6-luna, *claude*, t1" spellcheck="false" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="targetSuggest" aria-expanded="false"><div id="targetSuggest" class="target-suggest" role="listbox" aria-label="模型名称补全" hidden></div></span></label>
+            <label class="toggle"><input id="targetAddPicks" type="checkbox" checked> 检测通过后加入勾选（只新增，不删除原有模型）</label>
+          </div>
+          <label class="field">刷新/检测并发 <select id="concurrency"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
+          <label class="field">每批模型数 <input id="chunkSize" type="number" min="2" max="32" step="1" inputmode="numeric"></label>
+          <label class="toggle"><input id="keepUnknown" type="checkbox"> 保留旧勾选里的未判定模型</label>
+          <label class="toggle"><input id="includeOff" type="checkbox"> 包含已停用的供应商</label>
+          <label class="field adv-full">限定供应商 <input id="providersFilter" type="text" placeholder="留空 = 全部；可用逗号或空格分隔多个 id" spellcheck="false" autocomplete="off"></label>
+        </div>
+      </fieldset>
+    </details>
+
+    <div class="scope-line">
+      <span id="scopeText" class="hint">正在读取供应商范围…</span>
+      <button id="saveBtn" type="button">保存设置</button>
+    </div>
+  </section>
+
+  <section class="card card-pad">
+    <div class="progress-head">
+      <div class="progress-title">
+        <h2 id="progTitle">运行进度</h2>
+        <span id="progStatus"></span>
+      </div>
+      <span id="progMeta" class="progress-meta"></span>
+    </div>
+    <div class="bar" id="progBar"><i id="progFill"></i></div>
+    <div class="active" id="activeChips"></div>
+    <pre class="log" id="logBox" hidden></pre>
+  </section>
+
+  <section class="card">
+    <div class="results-head">
+      <div class="row">
+        <h2>供应商结果</h2>
+        <span id="resultCount" class="hint"></span>
+      </div>
+      <div class="tools">
+        <div class="seg" id="filterSeg" role="group" aria-label="筛选结果">
+          <button type="button" data-filter="all" class="on">全部</button>
+          <button type="button" data-filter="match" hidden>命中指定</button>
+          <button type="button" data-filter="changed">有变化</button>
+          <button type="button" data-filter="issue">有问题</button>
+          <button type="button" data-filter="ok">有可用</button>
+        </div>
+        <input id="search" class="search" type="search" placeholder="搜供应商 id 或名称" aria-label="搜索供应商" autocomplete="off">
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>供应商</th><th>状态</th><th>可用</th><th>不可用</th><th>未判定</th><th>跳过</th><th>勾选</th><th>耗时</th><th></th>
+          </tr>
+        </thead>
+        <tbody id="resultBody">
+          <tr><td colspan="9"><div class="empty">还没有运行记录。点「立即运行一次」开始体检。</div></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <details class="history" id="historyBox">
+    <summary id="historySummary">历史记录</summary>
+    <div class="history-list" id="historyList"></div>
+  </details>
+
+  <div class="foot">
+    <div>全量模式检测每个候选模型；指定模型模式只刷新目录并检测命中的指定模型（默认只把通过的指定模型新增进勾选）。检测会真实请求模型，可能消耗供应商额度；开始前会自动备份 <code>providers.json</code>。API Key 供应商走流式小任务探测（1+1 / 叮咚鸡），其余走 Magpie CLI。</div>
+    <div id="backupFoot" hidden></div>
+  </div>
+</main>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  // 作为内嵌页时把内容高度告诉外层页面，避免出现双滚动条。
+  const reportHeight = () => {
+    try { parent.postMessage({ type: "magpie-auto-height", height: Math.ceil(document.documentElement.scrollHeight) }, "*"); } catch {}
+  };
+  window.addEventListener("load", reportHeight);
+  window.addEventListener("resize", reportHeight);
+  if (window.ResizeObserver) new ResizeObserver(reportHeight).observe(document.body);
+  setInterval(reportHeight, 1500);
+  const nf = new Intl.NumberFormat("zh-CN");
+
+  const params = new URLSearchParams(location.search);
+  const theme = params.get("theme");
+  if (theme === "dark" || theme === "light") document.documentElement.dataset.theme = theme;
+  else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
+
+  // 经 Magpie 反向代理访问时页面挂在子路径下；全部接口都用相对路径。
+  const dir = location.pathname.endsWith("/") ? location.pathname : location.pathname.replace(/[^/]*$/, "");
+  const api = (path) => (dir || "/") + (path.startsWith("api/") ? "api/auto/" + path.slice(4) : path);
+
+  const STATUS = {
+    ok: ["完成", "good"], partial: ["部分可用", "warn"], no_valid: ["无可用模型", "bad"],
+    auth_failed: ["认证失败", "bad"], rate_limited: ["限流中止", "warn"], refresh_failed: ["刷新失败", "warn"],
+    save_failed: ["保存失败", "bad"], cancelled: ["已取消", "muted"], error: ["出错", "bad"],
+    pending: ["等待", "muted"], refresh: ["刷新目录", "info"], running: ["检测中", "info"], test: ["检测中", "info"], no_match: ["未命中", "muted"],
+  };
+  const KIND = { ok: ["可用", "good"], fail: ["不可用", "bad"], unknown: ["未判定", "warn"], skip: ["跳过", "muted"] };
+
+  let payload = null;
+  let detailModels = new Map(); // `${runId}:${id}` -> {models, loading, error, at}
+  let dirty = false;
+  let filter = "all";
+  let search = "";
+  let expandedId = null;
+  let logLoadedFor = "";
+  let timer = null;
+  let pollBusy = false;
+  // 模型名自动补全
+  let modelCatalog = [];
+  let modelCatalogLoaded = false;
+  let targetSuggestItems = [];
+  let targetSuggestIndex = -1;
+
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const fmtInt = (n) => nf.format(Number(n) || 0);
+  const pad = (n) => String(n).padStart(2, "0");
+
+  function fmtTime(ts) {
+    if (!ts) return "–";
+    const d = new Date(ts);
+    const now = new Date();
+    const sameYear = d.getFullYear() === now.getFullYear();
+    const date = (sameYear ? "" : d.getFullYear() + "-") + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+    return date + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+
+  function fmtDuration(ms) {
+    if (ms == null || !Number.isFinite(ms) || ms < 0) return "–";
+    if (ms < 1000) return Math.round(ms) + " ms";
+    const s = Math.round(ms / 1000);
+    if (s < 60) return s + " 秒";
+    const m = Math.floor(s / 60);
+    if (m < 60) return m + " 分 " + (s % 60) + " 秒";
+    const h = Math.floor(m / 60);
+    return h + " 小时 " + (m % 60) + " 分";
+  }
+
+  function fmtRelative(ms) {
+    if (ms == null) return "";
+    if (ms <= 0) return "即将开始";
+    const s = Math.round(ms / 1000);
+    if (s < 60) return "还有 " + s + " 秒";
+    const m = Math.round(s / 60);
+    if (m < 60) return "还有 " + m + " 分钟";
+    const h = Math.floor(m / 60);
+    if (h < 48) return "还有 " + h + " 小时 " + (m % 60) + " 分";
+    return "还有 " + Math.round(h / 24) + " 天";
+  }
+
+  let toastTimer = null;
+  function toast(message, isError = false) {
+    const el = $("toast");
+    el.textContent = message;
+    el.className = "toast show" + (isError ? " err" : "");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.className = "toast"; }, isError ? 4200 : 2400);
+  }
+
+  async function request(path, options) {
+    const res = await fetch(api(path), { cache: "no-store", ...options });
+    let body = null;
+    try { body = await res.json(); } catch { body = null; }
+    if (!res.ok) {
+      const err = new Error((body && (body.message || body.error)) || ("HTTP " + res.status));
+      err.status = res.status;
+      throw err;
+    }
+    return body;
+  }
+
+  function currentRun() { return payload?.state?.run || null; }
+  function currentLast() { return payload?.state?.last || null; }
+  function leader() { return payload?.leader !== false; }
+
+  function effectiveStatus(summary) {
+    if (!summary) return ["pending", "muted"];
+    if (summary.status && summary.status !== "pending") {
+      const hit = STATUS[summary.status] || [summary.status, "muted"];
+      return hit;
+    }
+    if (summary.phase === "refresh") return STATUS.refresh;
+    if (summary.phase === "test") return STATUS.running;
+    return STATUS.pending;
+  }
+
+  function statusBadge(summary) {
+    const [label, cls] = effectiveStatus(summary);
+    return `<span class="badge ${cls}">${esc(label)}</span>`;
+  }
+
+  // ---- 指定模型输入框的模型名自动补全 ----
+  function targetToken(value) {
+    const m = String(value || "").match(/[^\s,，;；]*$/);
+    return m ? m[0] : "";
+  }
+
+  function replaceTargetToken(value, replacement) {
+    const text = String(value || "");
+    const token = targetToken(text);
+    return text.slice(0, text.length - token.length) + replacement;
+  }
+
+  async function loadModelCatalog() {
+    try {
+      const res = await fetch(api("api/model-catalog"), { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const body = await res.json();
+      modelCatalog = Array.isArray(body && body.models) ? body.models : [];
+    } catch {
+      modelCatalog = [];
+    } finally {
+      modelCatalogLoaded = true;
+    }
+    const input = $("targetModels");
+    if (input && document.activeElement === input && targetToken(input.value).trim()) renderTargetSuggest();
+  }
+
+  function closeTargetSuggest() {
+    const box = $("targetSuggest");
+    if (!box) return;
+    box.hidden = true;
+    box.replaceChildren();
+    $("targetModels").setAttribute("aria-expanded", "false");
+    $("targetModels").removeAttribute("aria-activedescendant");
+    targetSuggestItems = [];
+    targetSuggestIndex = -1;
+  }
+
+  function setTargetSuggestActive(index) {
+    const box = $("targetSuggest");
+    const buttons = Array.from(box.querySelectorAll(".target-suggest-item"));
+    if (!buttons.length) return;
+    targetSuggestIndex = ((index % buttons.length) + buttons.length) % buttons.length;
+    buttons.forEach((btn, i) => btn.classList.toggle("active", i === targetSuggestIndex));
+    const active = buttons[targetSuggestIndex];
+    if (!active) return;
+    $("targetModels").setAttribute("aria-activedescendant", active.id);
+    if (typeof active.scrollIntoView === "function") active.scrollIntoView({ block: "nearest" });
+  }
+
+  function renderTargetSuggest() {
+    const input = $("targetModels");
+    const box = $("targetSuggest");
+    if (!input || !box) return;
+    const q = targetToken(input.value).trim().toLowerCase();
+    if (!q || input.disabled || $("targetBox").hidden) {
+      closeTargetSuggest();
+      return;
+    }
+    const scored = [];
+    for (const item of modelCatalog) {
+      if (!item || typeof item.id !== "string") continue;
+      const low = item.id.toLowerCase();
+      const at = low.indexOf(q);
+      if (at < 0) continue;
+      const boundary = at === 0 || /[\/\-_.\s@]/.test(low[at - 1]);
+      scored.push({ item, rank: at === 0 ? 0 : boundary ? 1 : 2, len: item.id.length });
+    }
+    scored.sort(
+      (a, b) =>
+        a.rank - b.rank ||
+        a.len - b.len ||
+        a.item.id.localeCompare(b.item.id, undefined, { numeric: true, sensitivity: "base" }),
+    );
+    const items = scored.slice(0, 30).map((x) => x.item);
+    targetSuggestItems = items;
+    targetSuggestIndex = -1;
+    box.replaceChildren();
+    if (!items.length) {
+      const empty = document.createElement("div");
+      empty.className = "target-suggest-empty";
+      empty.textContent = modelCatalogLoaded ? "没有匹配的模型名" : "正在读取模型目录…";
+      box.appendChild(empty);
+      box.hidden = false;
+      input.setAttribute("aria-expanded", "true");
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    items.forEach((item, i) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "target-suggest-item";
+      btn.id = "target-suggest-opt-" + i;
+      btn.setAttribute("role", "option");
+      btn.dataset.id = item.id;
+
+      const nameEl = document.createElement("span");
+      nameEl.className = "target-suggest-name";
+      const at = item.id.toLowerCase().indexOf(q);
+      if (at >= 0) {
+        nameEl.append(document.createTextNode(item.id.slice(0, at)));
+        const mark = document.createElement("mark");
+        mark.textContent = item.id.slice(at, at + q.length);
+        nameEl.append(mark, document.createTextNode(item.id.slice(at + q.length)));
+      } else {
+        nameEl.textContent = item.id;
+      }
+
+      const provEl = document.createElement("span");
+      provEl.className = "target-suggest-prov";
+      const providers = Array.isArray(item.providers) ? item.providers : [];
+      provEl.textContent = providers.slice(0, 3).join(" · ") + (providers.length > 3 ? " 等" : "");
+      provEl.title = providers.join(" · ");
+      btn.append(nameEl, provEl);
+      btn.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        chooseTargetSuggestion(item.id);
+      });
+      btn.addEventListener("mousemove", () => {
+        if (targetSuggestIndex !== i) setTargetSuggestActive(i);
+      });
+      frag.appendChild(btn);
+    });
+    box.appendChild(frag);
+    box.hidden = false;
+    input.setAttribute("aria-expanded", "true");
+  }
+
+  function chooseTargetSuggestion(id) {
+    const input = $("targetModels");
+    input.value = replaceTargetToken(input.value, id);
+    closeTargetSuggest();
+    if (!dirty) {
+      dirty = true;
+      updateSaveBtn();
+    }
+    input.focus();
+    try {
+      const end = input.value.length;
+      input.setSelectionRange(end, end);
+    } catch {
+      // 忽略不支持光标定位的环境
+    }
+  }
+
+  function syncSettings(settings, scope) {
+    $("auto").checked = Boolean(settings.auto);
+    $("interval").value = settings.intervalHours;
+    $("concurrency").value = String(settings.concurrency);
+    $("chunkSize").value = settings.chunkSize;
+    $("keepUnknown").checked = Boolean(settings.keepUnknown);
+    $("includeOff").checked = Boolean(settings.includeOff);
+    $("providersFilter").value = (settings.providers || []).join(", ");
+    $("mode").value = settings.mode === "target" ? "target" : "all";
+    $("targetModels").value = (settings.targetModels || []).join(", ");
+    $("targetAddPicks").checked = settings.targetAddPicks !== false;
+    updateModeUI();
+    dirty = false;
+    updateSaveBtn();
+    renderScope(scope);
+  }
+
+  function updateModeUI() {
+    const target = $("mode").value === "target";
+    if (!target) closeTargetSuggest();
+    $("targetBox").hidden = !target;
+    const matchBtn = $("filterSeg").querySelector('button[data-filter="match"]');
+    if (matchBtn) matchBtn.hidden = !target;
+    if (!target && filter === "match") {
+      filter = "all";
+      for (const b of $("filterSeg").querySelectorAll("button")) b.classList.toggle("on", b.dataset.filter === "all");
+    }
+  }
+
+  function renderScope(scope) {
+    if (!scope) return;
+    const parts = [];
+    if (scope.mode === "target") {
+      const targets = (scope.targetModels || []).join(", ");
+      parts.push(`指定模型（${targets || "未填写"}）命中 ${fmtInt(scope.matchedProviders)} / ${fmtInt(scope.providers)} 个供应商 · 约 ${fmtInt(scope.models)} 个待测模型`);
+      if (!(scope.targetModels || []).length) parts.push("请先填写指定模型并保存设置");
+    } else {
+      parts.push(`当前范围：${fmtInt(scope.providers)} 个供应商 · 约 ${fmtInt(scope.models)} 个候选模型`);
+    }
+    parts.push(`（共 ${fmtInt(scope.total)} 个供应商，启用 ${fmtInt(scope.on)} 个${scope.filtered ? "，已按名单限定" : ""}）`);
+    $("scopeText").textContent = parts.join("");
+  }
+
+  function updateSaveBtn() {
+    const btn = $("saveBtn");
+    btn.innerHTML = "保存设置" + (dirty ? '<span class="save-dot" aria-hidden="true"></span>' : "");
+    btn.disabled = !leader();
+  }
+
+  function applyLeader() {
+    const badge = $("leaderBadge");
+    const isLeader = leader();
+    if (!payload) {
+      badge.textContent = "服务未响应";
+      badge.className = "badge bad";
+    } else if (isLeader) {
+      badge.textContent = "本实例负责调度";
+      badge.className = "badge good";
+    } else {
+      badge.textContent = "只读查看 · 另一实例负责调度";
+      badge.className = "badge muted";
+    }
+    $("settingsFieldset").disabled = !isLeader;
+    $("auto").disabled = !isLeader;
+    $("interval").disabled = !isLeader;
+    updateSaveBtn();
+  }
+
+  function renderStats() {
+    const run = currentRun();
+    const last = currentLast();
+    if (run) {
+      const p = run.progress || {};
+      $("stProviders").innerHTML = `${fmtInt(p.providersDone)} <small>/ ${fmtInt(run.totalProviders)}</small>`;
+      $("stProvidersSub").textContent = "本轮进度" + (p.changed ? ` · ${p.changed} 个选择有变化` : "");
+      $("stTotal").textContent = fmtInt(p.modelsTotal);
+      $("stOk").textContent = fmtInt(p.modelsOk);
+      $("stFail").textContent = fmtInt(p.modelsFailed);
+      $("stUnknown").textContent = fmtInt(p.modelsUnknown);
+    } else if (last) {
+      const c = last.counts || {};
+      $("stProviders").textContent = fmtInt(c.providers);
+      $("stProvidersSub").textContent = `${fmtInt(c.providersChanged)} 个选择有变化` + (last.mode === "target" ? ` · 命中 ${fmtInt(c.providersMatched)} 个` : "");
+      $("stTotal").textContent = fmtInt(c.modelsTotal);
+      $("stOk").textContent = fmtInt(c.modelsOk);
+      $("stFail").textContent = fmtInt(c.modelsFailed);
+      $("stUnknown").textContent = fmtInt(c.modelsUnknown);
+    } else {
+      $("stProviders").textContent = "–";
+      $("stProvidersSub").textContent = "尚未运行";
+      $("stTotal").textContent = payload?.scope ? fmtInt(payload.scope.models) : "–";
+      $("stOk").textContent = "–";
+      $("stFail").textContent = "–";
+      $("stUnknown").textContent = "–";
+    }
+  }
+
+  function renderControls() {
+    const run = currentRun();
+    const last = currentLast();
+    const scope = payload?.scope || null;
+    const isLeader = leader();
+    const runBtn = $("runBtn");
+    const needTarget = scope && scope.mode === "target" && (!(scope.targetModels || []).length || !scope.matchedProviders);
+    runBtn.disabled = Boolean(run) || !isLeader || (scope && scope.providers === 0) || Boolean(needTarget);
+    runBtn.textContent = run ? "运行中…" : "立即运行一次";
+    $("cancelBtn").hidden = !run;
+    $("cancelBtn").disabled = !run || !isLeader;
+
+    if (!isLeader) $("runNote").textContent = "当前实例只读；请在负责调度的实例里操作。";
+    else if (run) $("runNote").textContent = run.phase === "refresh" ? "正在刷新模型目录…" : run.mode === "target" ? "正在检测命中的指定模型…" : "正在逐个检测模型…";
+    else if (scope && scope.mode === "target" && !(scope.targetModels || []).length) $("runNote").textContent = "指定模型模式：请先填写要筛选/检测的模型 ID 并保存设置。";
+    else if (scope && scope.mode === "target" && !scope.matchedProviders) $("runNote").textContent = "当前启用供应商的目录里没有匹配的指定模型。";
+    else if (scope && scope.providers === 0) $("runNote").textContent = "当前范围内没有可检测的供应商。";
+    else $("runNote").textContent = "";
+
+    const settings = payload?.state?.settings;
+    if (settings && !dirty) {
+      $("auto").checked = Boolean(settings.auto);
+      $("interval").value = settings.intervalHours;
+      $("concurrency").value = String(settings.concurrency);
+      $("chunkSize").value = settings.chunkSize;
+      $("keepUnknown").checked = Boolean(settings.keepUnknown);
+      $("includeOff").checked = Boolean(settings.includeOff);
+      $("providersFilter").value = (settings.providers || []).join(", ");
+      $("mode").value = settings.mode === "target" ? "target" : "all";
+      $("targetModels").value = (settings.targetModels || []).join(", ");
+      $("targetAddPicks").checked = settings.targetAddPicks !== false;
+      updateModeUI();
+    }
+    renderScope(scope);
+
+    const nextEl = $("nextRun");
+    const nextAt = settings?.nextRunAt;
+    if (settings?.auto && nextAt) {
+      nextEl.textContent = "下次自动运行：" + fmtTime(nextAt) + "（" + fmtRelative(nextAt - (payload?.now || Date.now())) + "）";
+    } else if (settings && !settings.auto) {
+      nextEl.textContent = "自动运行已关闭";
+    } else {
+      nextEl.textContent = "";
+    }
+    const backup = last?.backup;
+    $("backupFoot").hidden = !backup;
+    if (backup) $("backupFoot").innerHTML = "最近一次备份：<code>" + esc(backup) + "</code>";
+    updateSaveBtn();
+    applyLeader();
+  }
+
+  function renderProgress() {
+    const run = currentRun();
+    const last = currentLast();
+    const title = $("progTitle");
+    const statusEl = $("progStatus");
+    const meta = $("progMeta");
+    const fill = $("progFill");
+    const bar = $("progBar");
+    const chips = $("activeChips");
+    const logBox = $("logBox");
+
+    if (run) {
+      const p = run.progress || {};
+      let percent = 0;
+      if (run.phase === "refresh") {
+        percent = run.refreshTotal ? Math.round((run.refreshDone / run.refreshTotal) * 10) : 10;
+        title.textContent = `刷新模型目录 ${fmtInt(run.refreshDone)} / ${fmtInt(run.refreshTotal)}`;
+        statusEl.innerHTML = '<span class="badge info">刷新目录</span>';
+      } else {
+        const total = p.modelsTotal || 0;
+        const done = total ? Math.min(1, (p.modelsTested || 0) / total) : (run.totalProviders ? (p.providersDone || 0) / run.totalProviders : 0);
+        percent = Math.min(99, Math.round(10 + 89 * done));
+        title.textContent = run.mode === "target"
+          ? `检测指定模型 · 命中 ${fmtInt(run.matchedProviders || 0)} 个供应商 · 已处理 ${fmtInt(p.providersDone)} / ${fmtInt(run.totalProviders)}`
+          : `检测模型 · ${fmtInt(p.providersDone)} / ${fmtInt(run.totalProviders)} 个供应商`;
+        statusEl.innerHTML = '<span class="badge info">检测中</span>';
+      }
+      bar.className = "bar";
+      fill.style.width = Math.max(percent, 2) + "%";
+      meta.textContent = `已测 ${fmtInt(p.modelsTested || 0)} / ${fmtInt(p.modelsTotal || 0)} · 可用 ${fmtInt(p.modelsOk || 0)} · 不可用 ${fmtInt(p.modelsFailed || 0)} · 未判定 ${fmtInt(p.modelsUnknown || 0)}`;
+      const active = run.active || {};
+      const entries = Object.entries(active);
+      chips.innerHTML = entries.slice(0, 14).map(([id, what]) => `<span class="chip"><span class="mono">${esc(id)}</span> ${esc(what)}</span>`).join("") +
+        (entries.length > 14 ? `<span class="chip">+${entries.length - 14}</span>` : "");
+      const lines = run.logTail || [];
+      if (lines.length) {
+        logBox.hidden = false;
+        logBox.textContent = lines.join("\n");
+        logBox.scrollTop = logBox.scrollHeight;
+      } else {
+        logBox.hidden = true;
+      }
+      return;
+    }
+
+    chips.innerHTML = "";
+    if (last) {
+      const [label, cls] = STATUS[last.status] || [last.status, "muted"];
+      title.textContent = "上一轮结果";
+      statusEl.innerHTML = `<span class="badge ${cls}">${esc(label)}</span>`;
+      bar.className = "bar done" + (last.status === "cancelled" ? " cancelled" : last.status === "error" ? " error" : "");
+      fill.style.width = "100%";
+      meta.textContent = `${fmtTime(last.startedAt)} 开始 · 耗时 ${fmtDuration(last.durationMs)}` +
+        (last.error ? ` · ${last.error}` : "");
+    } else {
+      title.textContent = "运行进度";
+      statusEl.innerHTML = "";
+      bar.className = "bar";
+      fill.style.width = "0%";
+      meta.textContent = "尚未运行";
+    }
+    {
+      const key = last?.runId || "none";
+      if (logLoadedFor !== key && logLoadedFor !== "wait:" + key) {
+        logLoadedFor = "wait:" + key;
+        loadLogs(key);
+      }
+    }
+  }
+
+  async function loadLogs(key) {
+    try {
+      const data = await request("api/log?limit=80");
+      const box = $("logBox");
+      const lines = data.lines || [];
+      if (lines.length) {
+        box.hidden = false;
+        box.textContent = lines.join("\n");
+        box.scrollTop = box.scrollHeight;
+      } else {
+        box.hidden = true;
+        box.textContent = "";
+      }
+      logLoadedFor = key;
+    } catch {
+      // 日志拿不到不影响主界面；下次轮询再试。
+      logLoadedFor = key;
+    }
+  }
+
+  function providersList() {
+    const run = currentRun();
+    if (run && run.providers) return Object.values(run.providers);
+    const last = currentLast();
+    return Array.isArray(last?.providers) ? last.providers : [];
+  }
+
+  function matchesFilter(summary) {
+    if (filter === "changed" && !summary.changed) return false;
+    if (filter === "match" && summary.matched !== true) return false;
+    if (filter === "ok" && !(summary.ok > 0)) return false;
+    if (filter === "issue") {
+      const bad = summary.failed > 0 || summary.unknown > 0 || summary.skipped > 0 ||
+        ["no_valid", "auth_failed", "rate_limited", "refresh_failed", "save_failed", "error", "partial"].includes(summary.status);
+      if (!bad) return false;
+    }
+    if (search) {
+      const q = search.trim().toLowerCase();
+      if (q && !((summary.id || "").toLowerCase().includes(q) || (summary.name || "").toLowerCase().includes(q))) return false;
+    }
+    return true;
+  }
+
+  function detailHtml(summary, runId) {
+    const key = runId + ":" + summary.id;
+    const entry = detailModels.get(key);
+    const headStats = `<b>${esc(summary.id)}</b> 逐模型结果 · 可用 ${summary.ok || 0} / 不可用 ${summary.failed || 0} / 未判定 ${summary.unknown || 0} / 跳过 ${summary.skipped || 0}`;
+    const errHtml = summary.error ? `<p class="detail-err">${esc(summary.error)}</p>` : "";
+    if (!entry || (entry.loading && !entry.models)) {
+      return `<div class="detail"><div class="detail-head">${headStats}</div>${errHtml}<div class="empty">正在读取逐模型结果…</div></div>`;
+    }
+    if (entry.error && !entry.models) {
+      return `<div class="detail"><div class="detail-head">${headStats}</div>${errHtml}<div class="empty">逐模型结果读取失败：${esc(entry.error)}</div></div>`;
+    }
+    const models = entry.models || [];
+    if (!models.length) {
+      return `<div class="detail"><div class="detail-head">${headStats}</div>${errHtml}<div class="empty">还没有模型级结果（等待执行或结果已过期）。</div></div>`;
+    }
+    const rows = models.map((m) => {
+      const [label, cls] = KIND[m.kind] || [m.kind || "–", "muted"];
+      const err = m.error ? `<span class="err-text">${esc(m.error)}</span>` : "";
+      const when = m.kind === "unknown" && /not asked|timeout|超时|unfinished/i.test(m.error || "") ? "" : "";
+      return `<tr>
+        <td class="mono" style="word-break:break-all">${esc(m.id)}</td>
+        <td><span class="badge ${cls}">${esc(label)}</span></td>
+        <td class="mono">${esc(m.protocol || "–")}</td>
+        <td class="num">${m.ms != null ? fmtDuration(m.ms) : "–"}</td>
+        <td class="num">${m.httpStatus ?? "–"}</td>
+        <td>${err || when || '<span style="color:var(--faint)">–</span>'}</td>
+      </tr>`;
+    }).join("");
+    return `<div class="detail">
+      <div class="detail-head">${headStats}${summary.phase !== "done" ? ' <span class="badge info">进行中</span>' : ""}</div>
+      ${errHtml}
+      <div style="overflow-x:auto"><table>
+        <thead><tr><th>模型</th><th>结果</th><th>协议</th><th>耗时</th><th>HTTP</th><th>说明</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+    </div>`;
+  }
+
+  function renderResults() {
+    const run = currentRun();
+    const runId = run?.id || currentLast()?.runId || "";
+    const all = providersList();
+    const list = all.filter(matchesFilter);
+    const countEl = $("resultCount");
+    countEl.textContent = all.length ? `显示 ${fmtInt(list.length)} / ${fmtInt(all.length)} 个` : "";
+
+    const body = $("resultBody");
+    if (!all.length) {
+      body.innerHTML = '<tr><td colspan="9"><div class="empty">还没有运行记录。点「立即运行一次」开始体检。</div></td></tr>';
+      return;
+    }
+    if (!list.length) {
+      body.innerHTML = '<tr><td colspan="9"><div class="empty">没有符合筛选条件的供应商。</div></td></tr>';
+      return;
+    }
+
+    const rows = [];
+    for (const s of list) {
+      const isOpen = expandedId === s.id;
+      const st = effectiveStatus(s);
+      const ms = s.ms || (s.startedAt && s.finishedAt ? s.finishedAt - s.startedAt : null);
+      const picks = s.changed
+        ? `<span class="picks changed">${fmtInt((s.oldPicks || []).length)} → ${fmtInt((s.newPicks || []).length)}</span>`
+        : `<span class="num">${fmtInt((s.oldPicks || s.newPicks || []).length)}</span>`;
+      const cls = (v) => (v > 0 ? "num" : "num zero");
+      rows.push(`<tr data-id="${esc(s.id)}" tabindex="0" role="button" aria-expanded="${isOpen}" class="${isOpen ? "expanded" : ""}">
+        <td><div class="pname">${esc(s.name || s.id)}</div><div class="pid mono">${esc(s.id)}</div></td>
+        <td><span class="badge ${st[1]}">${esc(st[0])}</span></td>
+        <td class="${cls(s.ok)} ${s.ok > 0 ? "ok" : "zero"}">${s.ok > 0 ? fmtInt(s.ok) : "–"}</td>
+        <td class="${cls(s.failed)} ${s.failed > 0 ? "fail" : "zero"}">${s.failed > 0 ? fmtInt(s.failed) : "–"}</td>
+        <td class="${cls(s.unknown)} ${s.unknown > 0 ? "unknown" : "zero"}">${s.unknown > 0 ? fmtInt(s.unknown) : "–"}</td>
+        <td class="${cls(s.skipped)} ${s.skipped > 0 ? "unknown" : "zero"}">${s.skipped > 0 ? fmtInt(s.skipped) : "–"}</td>
+        <td>${picks}</td>
+        <td class="num">${ms != null ? fmtDuration(ms) : "–"}</td>
+        <td><span class="chev" aria-hidden="true">▶</span></td>
+      </tr>`);
+      if (isOpen) {
+        rows.push(`<tr class="detail-row"><td colspan="9">${detailHtml(s, runId)}</td></tr>`);
+      }
+    }
+    body.innerHTML = rows.join("");
+
+    if (expandedId && runId) {
+      const key = runId + ":" + expandedId;
+      const entry = detailModels.get(key);
+      const summary = all.find((x) => x.id === expandedId);
+      const needsLoad = !entry || (run && summary && summary.phase !== "done" && !entry.loading);
+      if (needsLoad) loadProviderDetails(expandedId, runId);
+    }
+  }
+
+  async function loadProviderDetails(id, runId) {
+    const key = runId + ":" + id;
+    const prev = detailModels.get(key);
+    if (prev && prev.loading) return;
+    detailModels.set(key, { ...(prev || {}), loading: true });
+    try {
+      const data = await request(`api/provider?id=${encodeURIComponent(id)}&runId=${encodeURIComponent(runId)}`);
+      detailModels.set(key, { models: data.models || [], loading: false, error: data.missing ? "结果文件已被清理" : "" });
+    } catch (error) {
+      detailModels.set(key, { ...(prev || {}), loading: false, error: error.message });
+    }
+    if (expandedId === id) renderResults();
+  }
+
+  function renderHistory() {
+    const history = payload?.state?.history || [];
+    $("historySummary").textContent = "历史记录" + (history.length ? `（${history.length}）` : "");
+    const el = $("historyList");
+    if (!history.length) {
+      el.innerHTML = '<div class="hrow"><span>还没有历史记录</span></div>';
+      return;
+    }
+    el.innerHTML = history.map((h) => {
+      const [label, cls] = STATUS[h.status] || [h.status, "muted"];
+      const c = h.counts || {};
+      return `<div class="hrow">
+        <span class="when">${esc(fmtTime(h.startedAt))}</span>
+        <span class="badge ${cls}">${esc(label)}</span>
+        <span>${h.trigger === "schedule" ? "定时" : "手动"}</span>
+        <span>可用 ${fmtInt(c.modelsOk)} · 不可用 ${fmtInt(c.modelsFailed)} · 未判定 ${fmtInt(c.modelsUnknown)}</span>
+        <span>${fmtInt(c.providersChanged)} 个选择有变化</span>${h.mode === "target" ? `<span>指定模型${(h.targetModels || []).length ? "（" + esc((h.targetModels || []).join(", ")) + "）" : ""} · 命中 ${fmtInt(c.providersMatched)} 个</span>` : ""}
+        <span>耗时 ${fmtDuration(h.durationMs)}</span>
+      </div>`;
+    }).join("");
+  }
+
+  function apply() {
+    if (!payload) return;
+    renderStats();
+    renderControls();
+    renderProgress();
+    renderResults();
+    renderHistory();
+  }
+
+  async function poll() {
+    if (pollBusy) return;
+    pollBusy = true;
+    try {
+      const next = await request("api/state");
+      const wasRunning = Boolean(currentRun());
+      const settings = payload?.state?.settings;
+      payload = next;
+      const serverSettings = payload.state?.settings;
+      if (serverSettings && (!settings || !dirty)) {
+        // 首次载入或本地没有未保存改动时，跟随服务端设置。
+        if (!dirty) syncSettings(serverSettings, payload.scope);
+      }
+      apply();
+      if (wasRunning && !currentRun()) {
+        // 刚结束：拉一次最终日志与结果。
+        logLoadedFor = "";
+        renderProgress();
+      }
+    } catch (error) {
+      if (payload) {
+        $("leaderBadge").textContent = "服务未响应";
+        $("leaderBadge").className = "badge bad";
+      } else {
+        $("runNote").textContent = "连不上本地服务：" + error.message;
+      }
+    } finally {
+      pollBusy = false;
+      schedule();
+    }
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    const running = Boolean(currentRun());
+    timer = setTimeout(poll, running ? 1500 : 5000);
+  }
+
+  function parseProvidersFilter(value) {
+    return String(value || "").split(/[\s,，]+/).map((s) => s.trim()).filter(Boolean);
+  }
+
+  async function saveSettings() {
+    const body = {
+      auto: $("auto").checked,
+      intervalHours: Number($("interval").value),
+      concurrency: Number($("concurrency").value),
+      chunkSize: Number($("chunkSize").value),
+      keepUnknown: $("keepUnknown").checked,
+      includeOff: $("includeOff").checked,
+      mode: $("mode").value === "target" ? "target" : "all",
+      targetModels: parseProvidersFilter($("targetModels").value),
+      targetAddPicks: $("targetAddPicks").checked,
+      providers: parseProvidersFilter($("providersFilter").value),
+    };
+    try {
+      const res = await request("api/settings", {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      dirty = false;
+      if (payload && res.settings) payload.state.settings = res.settings;
+      if (payload && res.scope) payload.scope = res.scope;
+      syncSettings(res.settings, res.scope);
+      if (res.settings?.mode === "target" && filter === "all") {
+        filter = "match";
+        for (const b of $("filterSeg").querySelectorAll("button")) b.classList.toggle("on", b.dataset.filter === "match");
+      }
+      apply();
+      toast("设置已保存");
+    } catch (error) {
+      toast("保存失败：" + error.message, true);
+    }
+  }
+
+  async function startRun() {
+    $("runBtn").disabled = true;
+    try {
+      await request("api/run", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      expandedId = null;
+      logLoadedFor = "";
+      toast("已开始运行");
+      await poll();
+    } catch (error) {
+      toast("无法开始：" + error.message, true);
+      poll();
+    }
+  }
+
+  async function cancelRun() {
+    $("cancelBtn").disabled = true;
+    try {
+      const res = await request("api/cancel", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      toast(res.ok ? "已请求取消" : (res.error || "当前没有运行中的任务"), !res.ok);
+      await poll();
+    } catch (error) {
+      toast("取消失败：" + error.message, true);
+      poll();
+    }
+  }
+
+  // ---- 事件绑定 ----
+  $("runBtn").addEventListener("click", startRun);
+  $("cancelBtn").addEventListener("click", cancelRun);
+  $("refreshBtn").addEventListener("click", () => { logLoadedFor = ""; poll(); });
+  $("saveBtn").addEventListener("click", saveSettings);
+
+  for (const id of ["auto", "interval", "mode", "targetModels", "targetAddPicks", "concurrency", "chunkSize", "keepUnknown", "includeOff", "providersFilter"]) {
+    const markDirty = () => {
+      if (!dirty) { dirty = true; updateSaveBtn(); }
+      if (id === "mode") updateModeUI();
+    };
+    $(id).addEventListener("input", markDirty);
+    $(id).addEventListener("change", markDirty);
+  }
+
+  $("filterSeg").addEventListener("click", (event) => {
+    const btn = event.target.closest("button[data-filter]");
+    if (!btn) return;
+    filter = btn.dataset.filter;
+    for (const b of $("filterSeg").querySelectorAll("button")) b.classList.toggle("on", b === btn);
+    renderResults();
+  });
+
+  $("search").addEventListener("input", (event) => {
+    search = event.target.value;
+    renderResults();
+  });
+
+  const toggleRow = (tr) => {
+    const id = tr.dataset.id;
+    if (!id) return;
+    expandedId = expandedId === id ? null : id;
+    renderResults();
+  };
+  $("resultBody").addEventListener("click", (event) => {
+    if (event.target.closest(".detail-row")) return;
+    const tr = event.target.closest("tr[data-id]");
+    if (tr) toggleRow(tr);
+  });
+  $("resultBody").addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" && event.key !== " ") return;
+    const tr = event.target.closest("tr[data-id]");
+    if (!tr) return;
+    event.preventDefault();
+    toggleRow(tr);
+  });
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) poll();
+  });
+
+  const targetInput = $("targetModels");
+  targetInput.addEventListener("input", renderTargetSuggest);
+  targetInput.addEventListener("focus", () => {
+    if (targetInput.value.trim()) renderTargetSuggest();
+  });
+  targetInput.addEventListener("keydown", (event) => {
+    const box = $("targetSuggest");
+    const open = !!(box && !box.hidden);
+    if (open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      if (!targetSuggestItems.length) return;
+      event.preventDefault();
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      setTargetSuggestActive(
+        targetSuggestIndex < 0 ? (step > 0 ? 0 : targetSuggestItems.length - 1) : targetSuggestIndex + step,
+      );
+      return;
+    }
+    if (open && (event.key === "Enter" || event.key === "Tab")) {
+      const chosen =
+        targetSuggestIndex >= 0 && targetSuggestItems[targetSuggestIndex]
+          ? targetSuggestItems[targetSuggestIndex]
+          : targetSuggestItems.length === 1
+            ? targetSuggestItems[0]
+            : null;
+      if (chosen) {
+        event.preventDefault();
+        chooseTargetSuggestion(chosen.id);
+        return;
+      }
+      if (event.key === "Enter") {
+        event.preventDefault();
+        closeTargetSuggest();
+      }
+      return;
+    }
+    if (event.key === "Escape" && open) {
+      event.preventDefault();
+      closeTargetSuggest();
+    }
+  });
+  targetInput.addEventListener("blur", () => {
+    // 延迟关闭，让选项上的 mousedown 先完成选择。
+    setTimeout(() => {
+      if (document.activeElement !== targetInput) closeTargetSuggest();
+    }, 120);
+  });
+
+  loadModelCatalog();
+
+  poll();
+})();
+</script>
+</body>
+</html>

@@ -79,7 +79,10 @@
               <button id="model-scope-all" class="seg active" type="button" aria-pressed="true" title="列出全部供应商在网关里的模型（含已停用供应商）">不限供应商</button>
               <button id="model-scope-on" class="seg" type="button" aria-pressed="false" title="只列出未停用供应商在网关里的模型">启用的供应商</button>
             </div>
-            <input id="model-search" class="search-input model-search" type="search" placeholder="搜索模型名或供应商，如 gpt-6.1-sol" aria-label="搜索模型名或供应商" autocomplete="off" spellcheck="false">
+            <div class="model-search-wrap">
+              <input id="model-search" class="search-input model-search" type="search" placeholder="搜索模型名或供应商，如 gpt-6.1-sol" aria-label="搜索模型名或供应商" autocomplete="off" spellcheck="false" role="combobox" aria-autocomplete="list" aria-controls="model-suggest" aria-expanded="false">
+              <div class="model-suggest" id="model-suggest" role="listbox" aria-label="模型名称补全" hidden></div>
+            </div>
             <div class="model-actions">
               <button id="model-all" class="mini" type="button" title="勾选当前列表里能测的模型">全选可见</button>
               <button id="model-none" class="mini" type="button" title="清空已指定的模型">清空</button>
@@ -106,7 +109,10 @@
           </select>
         </label>
       </div>
-      <p class="mode-hint" id="mode-hint"></p>
+      <div class="mode-hint-row">
+        <p class="mode-hint" id="mode-hint"></p>
+        <button id="mode-run" class="mode-run" type="button" hidden>立即检测</button>
+      </div>
       <p class="picker-hint" id="picker-hint" hidden></p>
       <div class="settings-bar" id="settings-bar">
         <span class="settings-status" id="settings-status" role="status" aria-live="polite">检测设置会自动保存</span>
@@ -117,6 +123,7 @@
     <div class="tabs" role="tablist" aria-label="视图">
       <button id="tab-run" class="tab active" type="button" role="tab" aria-selected="true">本次结果</button>
       <button id="tab-history" class="tab" type="button" role="tab" aria-selected="false">检测记录 (0)</button>
+      <button id="tab-auto" class="tab" type="button" role="tab" aria-selected="false">自动体检</button>
     </div>
 
     <section class="panel" id="panel-run" role="tabpanel" aria-labelledby="tab-run">
@@ -265,6 +272,9 @@
           <div class="empty" id="d-noresult" hidden>该筛选下没有记录。</div>
         </section>
       </div>
+    </section>
+    <section class="panel panel-auto" id="panel-auto" role="tabpanel" aria-labelledby="tab-auto" hidden>
+      <iframe id="auto-frame" class="auto-frame" src="about:blank" title="自动体检" loading="lazy"></iframe>
     </section>
   </main>
   <script src="app.js" defer></script>
