@@ -2,6 +2,7 @@
 <html lang="zh-CN" data-theme="light">
 <head>
 <meta charset="utf-8">
+<meta name="darkreader-lock">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>供应商自动体检</title>
 <style>
@@ -255,6 +256,10 @@
   @media (max-width: 420px) {
     .wrap { padding: 16px 10px 30px; }
     .top-right { width: 100%; justify-content: space-between; }
+  }
+  @media (max-width: 560px) and (any-pointer: coarse) {
+    /* 触屏窄窗为浏览器侧边悬浮工具留出安全 gutter。 */
+    .wrap { padding-inline-end: 64px; }
   }
 </style>
 </head>

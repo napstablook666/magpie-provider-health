@@ -1616,7 +1616,7 @@ mark.hit {
 
 /* ---- 自动体检（合并自 magpie-provider-auto）---- */
 .panel-auto { padding: 0; overflow: hidden; }
-.auto-frame { display: block; width: 100%; height: 760px; min-height: 640px; border: 0; border-radius: var(--r-lg); background: transparent; }
+.auto-frame { display: block; width: 100%; height: 760px; min-height: 640px; border: 0; border-radius: var(--r-lg); background: var(--bg); }
 
 
 /* ---- 指定模型未通过后的补救：补测全部模型 / 一键移除 ---- */
@@ -1727,6 +1727,7 @@ td.detail.has-fallback { white-space: normal; overflow: visible; }
 }
 
 /* 触屏窄窗给浏览器侧边悬浮工具留出安全 gutter，避免遮住检测控件。 */
-@media (max-width: 420px) and (any-pointer: coarse) {
-  main.wrap { padding-inline-end: 48px; }
+@media (max-width: 560px) and (any-pointer: coarse) {
+  /* 触屏窄窗给浏览器侧边悬浮工具留出安全 gutter，避免遮住检测控件。 */
+  main.wrap { padding-inline-end: 64px; }
 }
