@@ -18,7 +18,7 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 function checkScript(source, label) {
   const dir = mkdtempSync(join(tmpdir(), "provider-health-check-"));
   try {
-    const file = join(dir, "script.js");
+    const file = join(dir, "script.mjs");
     writeFileSync(file, source, "utf8");
     execFileSync(process.execPath, ["--check", file], { stdio: "pipe" });
   } catch (error) {
@@ -30,7 +30,7 @@ function checkScript(source, label) {
 }
 
 test("本地合并功能：所有脚本与内联脚本通过 node --check，页面引用的本地资源存在", () => {
-  const scripts = ["index.mjs", "app/app.js"];
+  const scripts = ["index.mjs", "app/app.js", "app/api-url.cjs"];
   for (const name of readdirSync(join(ROOT, "lib"))) {
     if (name.endsWith(".mjs")) scripts.push(join("lib", name));
   }
@@ -40,7 +40,14 @@ test("本地合并功能：所有脚本与内联脚本通过 node --check，页�
 
   for (const htmlRel of ["app/index.html", "app/auto.html"]) {
     const html = readFileSync(join(ROOT, htmlRel), "utf8");
-    const inline = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)]
+    const helperPosition = html.indexOf('<script src="api-url.cjs"');
+    assert.notEqual(helperPosition, -1, `${htmlRel} 必须用经典脚本加载 API helper`);
+    assert.equal(/<script\b[^>]*type=["']module["']/.test(html), false, `${htmlRel} 需支持 file: 页面的脚本加载`);
+    const consumerPosition = htmlRel === "app/index.html"
+      ? html.indexOf('<script src="app.js" defer>')
+      : html.indexOf("<script>", helperPosition);
+    assert.ok(consumerPosition > helperPosition, `${htmlRel} 必须先加载 API helper，再运行页面脚本`);
+    const inline = [...html.matchAll(/<script(?![^>]*\bsrc=)(?:\s[^>]*)?>([\s\S]*?)<\/script>/gi)]
       .map((m) => m[1])
       .filter((code) => code.trim());
     inline.forEach((code, index) => checkScript(code, `${htmlRel} 内联脚本 #${index + 1}`));
@@ -55,7 +62,7 @@ test("本地合并功能：所有脚本与内联脚本通过 node --check，页�
   }
 
   const serverSource = readFileSync(join(ROOT, "lib/server.mjs"), "utf8");
-  for (const stat of ["/auto.html", "/auto-icon.svg", "/app.js", "/style.css"]) {
+  for (const stat of ["/auto.html", "/auto-icon.svg", "/app.js", "/api-url.cjs", "/style.css"]) {
     assert.ok(serverSource.includes(`"${stat}"`), `静态资源白名单缺少 ${stat}`);
   }
 });

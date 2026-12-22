@@ -353,8 +353,10 @@
 </main>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
+<script src="api-url.cjs"></script>
 <script>
 (() => {
+  const { readModelCatalog, resolveApiUrl } = window.ProviderHealthApi;
   const $ = (id) => document.getElementById(id);
   // 作为内嵌页时把内容高度告诉外层页面，避免出现双滚动条。
   const reportHeight = () => {
@@ -371,9 +373,8 @@
   if (theme === "dark" || theme === "light") document.documentElement.dataset.theme = theme;
   else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
 
-  // 经 Magpie 反向代理访问时页面挂在子路径下；全部接口都用相对路径。
-  const dir = location.pathname.endsWith("/") ? location.pathname : location.pathname.replace(/[^/]*$/, "");
-  const api = (path) => (dir || "/") + (path.startsWith("api/") ? "api/auto/" + path.slice(4) : path);
+  // HTTP(S) 保持同源请求；file: 页面通过 Magpie 服务桥接定位 API。
+  const api = (path) => resolveApiUrl(path.startsWith("api/") ? "api/auto/" + path.slice(4) : path);
 
   const STATUS = {
     ok: ["完成", "good"], partial: ["部分可用", "warn"], no_valid: ["无可用模型", "bad"],
@@ -395,6 +396,7 @@
   // 模型名自动补全
   let modelCatalog = [];
   let modelCatalogLoaded = false;
+  let modelCatalogFailed = false;
   let targetSuggestItems = [];
   let targetSuggestIndex = -1;
 
@@ -444,7 +446,7 @@
   }
 
   async function request(path, options) {
-    const res = await fetch(api(path), { cache: "no-store", ...options });
+    const res = await fetch(await api(path), { cache: "no-store", ...options });
     let body = null;
     try { body = await res.json(); } catch { body = null; }
     if (!res.ok) {
@@ -488,16 +490,13 @@
   }
 
   async function loadModelCatalog() {
-    try {
-      const res = await fetch(api("api/model-catalog"), { cache: "no-store" });
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      const body = await res.json();
-      modelCatalog = Array.isArray(body && body.models) ? body.models : [];
-    } catch {
-      modelCatalog = [];
-    } finally {
-      modelCatalogLoaded = true;
-    }
+    const result = await readModelCatalog(
+      async () => fetch(await api("api/model-catalog"), { cache: "no-store" }),
+      modelCatalog,
+    );
+    modelCatalog = result.models;
+    modelCatalogFailed = !result.ok;
+    modelCatalogLoaded = true;
     const input = $("targetModels");
     if (input && document.activeElement === input && targetToken(input.value).trim()) renderTargetSuggest();
   }
@@ -556,7 +555,9 @@
     if (!items.length) {
       const empty = document.createElement("div");
       empty.className = "target-suggest-empty";
-      empty.textContent = modelCatalogLoaded ? "没有匹配的模型名" : "正在读取模型目录…";
+      empty.textContent = modelCatalogFailed
+        ? "模型目录加载失败，可重试刷新目录或直接输入模型名"
+        : modelCatalogLoaded ? "没有匹配的模型名" : "正在读取模型目录…";
       box.appendChild(empty);
       box.hidden = false;
       input.setAttribute("aria-expanded", "true");

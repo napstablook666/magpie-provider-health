@@ -19,6 +19,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startService, _internal } from "../lib/server.mjs";
+import dashboardApi from "../app/api-url.cjs";
+const { apiFetch, readModelCatalog, resolveApiUrl } = dashboardApi;
 
 const {
   SETTINGS_FILE,
@@ -32,6 +34,84 @@ const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const APP_DIR = join(ROOT, "app");
 const TEST_DIR = join(ROOT, "test");
 const HISTORY_FILE = "provider-health-history.json";
+
+// ============================================================
+// 0. 单元：浏览器页面 API 路由
+// ============================================================
+test("单元：dashboard API 在 HTTP 页面同源、file 页面走 bridge service / port，目录失败保留旧值", async () => {
+  const httpLocation = { protocol: "http:", href: "http://127.0.0.1:3498/" };
+  assert.equal(
+    await resolveApiUrl("api/providers", { location: httpLocation }),
+    "http://127.0.0.1:3498/api/providers",
+  );
+
+  let requestedUrl = "";
+  await apiFetch("api/providers", { cache: "no-store" }, {
+    location: httpLocation,
+    fetch: async (url) => {
+      requestedUrl = url;
+      return { ok: true };
+    },
+  });
+  assert.equal(requestedUrl, "http://127.0.0.1:3498/api/providers");
+  for (const protocol of ["http:", "https:"]) {
+    assert.equal(
+      await resolveApiUrl("api/auto/state", {
+        location: { protocol, href: `${protocol}//example.test/plugins/health/auto.html?theme=dark` },
+      }),
+      `${protocol}//example.test/plugins/health/api/auto/state`,
+      "反向代理的子路径必须保留",
+    );
+  }
+
+  const fileLocation = { protocol: "file:", href: "file:///C:/fixture/app/index.html" };
+  const bridge = { service: "http://127.0.0.1:4123/" };
+  assert.equal(
+    await resolveApiUrl("api/providers", { location: fileLocation, magpie: bridge }),
+    "http://127.0.0.1:4123/api/providers",
+  );
+  await apiFetch("api/model-catalog", {}, {
+    location: fileLocation,
+    magpie: bridge,
+    fetch: async (url) => {
+      requestedUrl = url;
+      return { ok: true };
+    },
+  });
+  assert.equal(requestedUrl, "http://127.0.0.1:4123/api/model-catalog");
+  assert.equal(
+    await resolveApiUrl("/api/model-catalog", {
+      location: fileLocation,
+      magpie: { options: { get: async () => ({ port: 4567 }) } },
+    }),
+    "http://127.0.0.1:4567/api/model-catalog",
+  );
+
+  await assert.rejects(
+    () => resolveApiUrl("api/state", { location: fileLocation, magpie: {} }),
+    /无法确定本地体检服务地址/,
+    "file 页面没有 bridge 地址时应明确失败，不能猜测端口",
+  );
+
+  const previous = [{ id: "provider/known-model" }];
+  const failed = await readModelCatalog(async () => { throw new Error("offline"); }, previous);
+  assert.equal(failed.ok, false, "目录请求失败应保留失败状态");
+  assert.strictEqual(failed.models, previous, "目录请求失败应保留上次可用目录");
+  assert.match(failed.error.message, /offline/);
+
+  const unavailable = await readModelCatalog(async () => ({ ok: false, status: 503 }), previous);
+  assert.equal(unavailable.ok, false, "HTTP 失败应与成功的空目录区分");
+  assert.strictEqual(unavailable.models, previous);
+  const malformed = await readModelCatalog(async () => ({ ok: true, json: async () => ({ models: null }) }), previous);
+  assert.equal(malformed.ok, false);
+  assert.strictEqual(malformed.models, previous, "畸形目录与成功空目录区分");
+
+  const empty = await readModelCatalog(async () => ({ ok: true, json: async () => ({ models: [] }) }), previous);
+  assert.deepEqual(empty, { ok: true, models: [] }, "成功返回空目录应明确清空旧目录");
+
+  const populated = await readModelCatalog(async () => ({ ok: true, json: async () => ({ models: previous }) }), []);
+  assert.deepEqual(populated, { ok: true, models: previous });
+});
 
 // ============================================================
 // 夹具与请求辅助
@@ -1285,7 +1365,7 @@ test("前端静态（app.js 行为）：400ms 防抖保存、PUT 载荷、事件
   assert.match(appJs, /async function saveSettings\(options\) \{/);
   assert.match(
     appJs,
-    /const res = await fetch\("api\/settings", \{\s*method: "PUT",\s*headers: \{ "content-type": "application\/json" \},\s*body: JSON\.stringify\(currentSettingsPayload\(\)\),\s*\}\);/,
+    /const res = await apiFetch\("api\/settings", \{\s*method: "PUT",\s*headers: \{ "content-type": "application\/json" \},\s*body: JSON\.stringify\(currentSettingsPayload\(\)\),\s*\}\);/,
   );
   assert.match(appJs, /setSettingsStatus\("设置已保存（" \+ stamp \+ "）", "saved"\);/);
   assert.match(appJs, /setSettingsStatus\("保存设置失败：" \+ errText\(e\), "error"\);/);
@@ -1293,7 +1373,7 @@ test("前端静态（app.js 行为）：400ms 防抖保存、PUT 载荷、事件
   assert.match(appJs, /settingsStatus\.classList\.remove\("saving", "saved", "error"\);/);
 
   // fetchSettings 读 GET api/settings（no-store）
-  assert.match(appJs, /async function fetchSettings\(\) \{\s*const res = await fetch\("api\/settings", \{ cache: "no-store" \}\);/);
+  assert.match(appJs, /async function fetchSettings\(\) \{\s*const res = await apiFetch\("api\/settings", \{ cache: "no-store" \}\);/);
   assert.match(appJs, /if \(when\) setSettingsStatus\("已恢复上次保存的设置（" \+ when \+ "）", ""\);/);
 
   // 事件绑定：已选模型列表（toggle / clear / 单个移除）、恢复默认、超时、模型范围
