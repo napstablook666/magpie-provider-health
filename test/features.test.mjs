@@ -1072,7 +1072,7 @@ test("文档一致性：版本号 0.1.2、CHANGELOG 0.1.2 / 0.1.1 / 0.1.0 三段
   ]) {
     const text = readFileSync(join(ROOT, name), "utf8");
     for (const h of headings) {
-      assert.ok(text.split("\n").includes(h), `${name} 缺少章节「${h}」`);
+      assert.ok(text.split(/\r?\n/).includes(h), `${name} 缺少章节「${h}」`);
     }
   }
   for (const needle of ["免责声明", "第三方", "不承担", "LICENSE"]) {
@@ -1101,8 +1101,8 @@ test("文档一致性：版本号 0.1.2、CHANGELOG 0.1.2 / 0.1.1 / 0.1.0 三段
     ]) {
       assert.ok(text.includes(f), `${name} 的目录树应列出 ${f}`);
     }
-    // 用例数：中文写「169 个用例」，英文写「169 cases」
-    const countText = name === "README.md" ? "169 个用例" : "169 cases";
+    // 用例数：中文写「170 个用例」，英文写「170 cases」
+    const countText = name === "README.md" ? "170 个用例" : "170 cases";
     assert.ok(text.includes(countText), `${name} 应写明「${countText}」`);
   }
   // 两张 SVG 真实存在、纯文本、无脚本 / 外链 / 位图；docs/ 下只有这两张图

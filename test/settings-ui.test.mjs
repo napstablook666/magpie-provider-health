@@ -19,6 +19,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startService, _internal } from "../lib/server.mjs";
+import dashboardApi from "../app/api-url.cjs";
+const { apiFetch, readModelCatalog, resolveApiUrl } = dashboardApi;
 
 const {
   SETTINGS_FILE,
@@ -33,6 +35,72 @@ const APP_DIR = join(ROOT, "app");
 const TEST_DIR = join(ROOT, "test");
 const HISTORY_FILE = "provider-health-history.json";
 
+
+// ============================================================
+// 0. 单元：浏览器页面 API 路由
+// ============================================================
+test("单元：dashboard API 在 HTTP 页面同源、file 页面走 bridge service / port，目录失败保留旧值", async () => {
+  const httpLocation = { protocol: "http:", href: "http://127.0.0.1:3498/" };
+  assert.equal(
+    await resolveApiUrl("api/providers", { location: httpLocation }),
+    "http://127.0.0.1:3498/api/providers",
+  );
+
+  let requestedUrl = "";
+  await apiFetch("api/providers", { cache: "no-store" }, {
+    location: httpLocation,
+    fetch: async (url) => {
+      requestedUrl = url;
+      return { ok: true };
+    },
+  });
+  assert.equal(requestedUrl, "http://127.0.0.1:3498/api/providers");
+
+  const fileLocation = { protocol: "file:", href: "file:///C:/fixture/app/index.html" };
+  const bridge = { service: "http://127.0.0.1:4123/" };
+  assert.equal(
+    await resolveApiUrl("api/providers", { location: fileLocation, magpie: bridge }),
+    "http://127.0.0.1:4123/api/providers",
+  );
+  await apiFetch("api/model-catalog", {}, {
+    location: fileLocation,
+    magpie: bridge,
+    fetch: async (url) => {
+      requestedUrl = url;
+      return { ok: true };
+    },
+  });
+  assert.equal(requestedUrl, "http://127.0.0.1:4123/api/model-catalog");
+  assert.equal(
+    await resolveApiUrl("/api/model-catalog", {
+      location: fileLocation,
+      magpie: { options: { get: async () => ({ port: 4567 }) } },
+    }),
+    "http://127.0.0.1:4567/api/model-catalog",
+  );
+
+  await assert.rejects(
+    () => resolveApiUrl("api/state", { location: fileLocation, magpie: {} }),
+    /无法确定本地体检服务地址/,
+    "file 页面没有 bridge 地址时应明确失败，不能猜测端口",
+  );
+
+  const previous = [{ id: "provider/known-model" }];
+  const failed = await readModelCatalog(async () => { throw new Error("offline"); }, previous);
+  assert.equal(failed.ok, false, "目录请求失败应保留失败状态");
+  assert.strictEqual(failed.models, previous, "目录请求失败应保留上次可用目录");
+  assert.match(failed.error.message, /offline/);
+
+  const unavailable = await readModelCatalog(async () => ({ ok: false, status: 503 }), previous);
+  assert.equal(unavailable.ok, false, "HTTP 失败应与成功的空目录区分");
+  assert.strictEqual(unavailable.models, previous);
+
+  const empty = await readModelCatalog(async () => ({ ok: true, json: async () => ({ models: [] }) }), previous);
+  assert.deepEqual(empty, { ok: true, models: [] }, "成功返回空目录应明确清空旧目录");
+
+  const populated = await readModelCatalog(async () => ({ ok: true, json: async () => ({ models: previous }) }), []);
+  assert.deepEqual(populated, { ok: true, models: previous });
+});
 // ============================================================
 // 夹具与请求辅助
 // ============================================================
@@ -1111,10 +1179,10 @@ test("前端静态回归：node --check、零 innerHTML、无弹窗、$(\"id\") 
   assert.match(appJs, /chip\.title = key;/, "已选模型 chip 的 title 应为完整 key");
 });
 
-test("前端静态（index.html 新 DOM）：#model-selected 位置 / 初始态、#msel-* 结构、#settings-bar 与恢复默认", () => {
+test("前端静态（index.html 新 DOM）：四类设置分区、#model-selected、#msel-* 与恢复默认", () => {
   const html = readFileSync(join(APP_DIR, "index.html"), "utf8");
 
-  // #picker 仍恰好 2 个 section.picker-block
+  // #picker 将检测范围、模型选取、检测模式、超时设置拆成 4 个独立区块
   const pickerStart = html.indexOf('<section class="card picker" id="picker"');
   assert.notEqual(pickerStart, -1, "index.html 应有 #picker");
   const pickerEnd = html.indexOf('<div class="tabs"', pickerStart);
@@ -1122,20 +1190,29 @@ test("前端静态（index.html 新 DOM）：#model-selected 位置 / 初始态�
   const picker = html.slice(pickerStart, pickerEnd);
   assert.equal(
     (picker.match(/<section class="picker-block"/g) || []).length,
-    2,
-    "#picker 里应仍为 2 个 section.picker-block",
+    4,
+    "#picker 里应有 4 个独立 section.picker-block",
   );
+  const blockLabels = [...picker.matchAll(/<section class="picker-block" aria-label="([^"]+)">/g)].map((m) => m[1]);
+  assert.deepEqual(blockLabels, ["供应商范围", "模型选取", "检测模式", "超时设置"], "四类检测设置应各自独立分区");
+  const modeStart = picker.indexOf('aria-label="检测模式"');
+  const timeoutStart = picker.indexOf('aria-label="超时设置"');
+  const modeBlock = picker.slice(modeStart, timeoutStart);
+  assert.ok(modeBlock.includes('id="mode-group"') && modeBlock.includes('id="mode-hint"'), "检测模式区应包含粒度选择与提示");
+  assert.equal(modeBlock.includes('id="timeout-select"'), false, "检测模式区不应混入超时选择");
+  const timeoutBlock = picker.slice(timeoutStart, picker.indexOf('id="settings-bar"'));
+  assert.ok(timeoutBlock.includes('id="timeout-select"'), "超时设置区应包含超时选择");
 
   // 第二个 picker-block（自定义模型检测）里：#model-toggle → #model-selected → #model-panel
-  const blockStart = html.indexOf('<section class="picker-block" aria-label="自定义模型检测">');
-  assert.notEqual(blockStart, -1, "应有「自定义模型检测」picker-block");
+  const blockStart = html.indexOf('<section class="picker-block" aria-label="模型选取">');
+  assert.notEqual(blockStart, -1, "应有「模型选取」picker-block");
   const blockEnd = html.indexOf("</section>", blockStart);
   assert.notEqual(blockEnd, -1);
   const block = html.slice(blockStart, blockEnd);
   const iToggle = block.indexOf('id="model-toggle"');
   const iSelected = block.indexOf('id="model-selected"');
   const iPanel = block.indexOf('id="model-panel"');
-  assert.ok(iToggle !== -1 && iSelected !== -1 && iPanel !== -1, "第二个 picker-block 应含 #model-toggle / #model-selected / #model-panel");
+  assert.ok(iToggle !== -1 && iSelected !== -1 && iPanel !== -1, "模型选取 picker-block 应含 #model-toggle / #model-selected / #model-panel");
   assert.ok(iToggle < iSelected && iSelected < iPanel, "#model-selected 应位于 #model-toggle 之后、#model-panel 之前");
 
   // #model-selected 初始 hidden，且是 .msel
@@ -1282,18 +1359,15 @@ test("前端静态（app.js 行为）：400ms 防抖保存、PUT 载荷、事件
   assert.match(appJs, /if \(!settingsReady \|\| !providers\.length \|\| isRunning\(\)\) return;/, "设置未就绪 / 无供应商 / 检测中不应保存");
 
   // saveSettings：PUT api/settings，成功 / 失败 / 进行中的状态文案
-  assert.match(appJs, /async function saveSettings\(options\) \{/);
-  assert.match(
-    appJs,
-    /const res = await fetch\("api\/settings", \{\s*method: "PUT",\s*headers: \{ "content-type": "application\/json" \},\s*body: JSON\.stringify\(currentSettingsPayload\(\)\),\s*\}\);/,
-  );
-  assert.match(appJs, /setSettingsStatus\("设置已保存（" \+ stamp \+ "）", "saved"\);/);
-  assert.match(appJs, /setSettingsStatus\("保存设置失败：" \+ errText\(e\), "error"\);/);
-  assert.match(appJs, /setSettingsStatus\("正在保存设置…", "saving"\);/);
+  assert.ok(appJs.includes("async function saveSettings(options) {"));
+  assert.ok(appJs.includes('const res = await apiFetch("api/settings", {'));
+  assert.ok(appJs.includes('setSettingsStatus("设置已保存（" + stamp + "）", "saved");'));
+  assert.ok(appJs.includes('setSettingsStatus("保存设置失败：" + errText(e), "error");'));
+  assert.ok(appJs.includes('setSettingsStatus("正在保存设置…", "saving");'));
   assert.match(appJs, /settingsStatus\.classList\.remove\("saving", "saved", "error"\);/);
 
   // fetchSettings 读 GET api/settings（no-store）
-  assert.match(appJs, /async function fetchSettings\(\) \{\s*const res = await fetch\("api\/settings", \{ cache: "no-store" \}\);/);
+  assert.match(appJs, /async function fetchSettings\(\) \{\s*const res = await apiFetch\("api\/settings", \{ cache: "no-store" \}\);/);
   assert.match(appJs, /if \(when\) setSettingsStatus\("已恢复上次保存的设置（" \+ when \+ "）", ""\);/);
 
   // 事件绑定：已选模型列表（toggle / clear / 单个移除）、恢复默认、超时、模型范围

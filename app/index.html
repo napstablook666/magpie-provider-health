@@ -60,8 +60,8 @@
         <p class="pick-note" id="pick-note" hidden></p>
       </section>
 
-      <section class="picker-block" aria-label="自定义模型检测">
-        <h3 class="block-title">自定义模型检测</h3>
+      <section class="picker-block" aria-label="模型选取">
+        <h3 class="block-title">模型选取</h3>
         <button id="model-toggle" class="model-toggle" type="button" aria-expanded="false" aria-controls="model-panel">自定义模型检测（可选）</button>
         <div class="msel" id="model-selected" hidden>
           <div class="msel-head">
@@ -93,12 +93,23 @@
         </div>
       </section>
 
-      <div class="modebar">
-        <span class="modebar-label">检测粒度</span>
-        <div class="segmented" id="mode-group" role="group" aria-label="检测粒度">
-          <button id="mode-selected" class="seg active" type="button" aria-pressed="true" title="逐个检测每个供应商里已勾选（对 Agent 可见）的模型">逐个检测所选模型</button>
-          <button id="mode-rep" class="seg" type="button" aria-pressed="false" title="每个供应商只测 1 个最便宜的代表模型，快且省">快速：每供应商 1 个</button>
+      <section class="picker-block" aria-label="检测模式">
+        <h3 class="block-title">检测模式</h3>
+        <div class="modebar">
+          <span class="modebar-label">检测粒度</span>
+          <div class="segmented" id="mode-group" role="group" aria-label="检测粒度">
+            <button id="mode-selected" class="seg active" type="button" aria-pressed="true" title="逐个检测每个供应商里已勾选（对 Agent 可见）的模型">逐个检测所选模型</button>
+            <button id="mode-rep" class="seg" type="button" aria-pressed="false" title="每个供应商只测 1 个最便宜的代表模型，快且省">快速：每供应商 1 个</button>
+          </div>
         </div>
+        <div class="mode-hint-row">
+          <p class="mode-hint" id="mode-hint"></p>
+          <button id="mode-run" class="mode-run" type="button" hidden>立即检测</button>
+        </div>
+      </section>
+
+      <section class="picker-block" aria-label="超时设置">
+        <h3 class="block-title">超时设置</h3>
         <label class="timeout" title="单个模型单次协议尝试的超时；模型类失败触发协议回退时可能多次叠加">
           <span class="modebar-label">单模型超时</span>
           <select id="timeout-select" class="timeout-select" aria-label="单模型超时时间">
@@ -108,11 +119,7 @@
             <option value="90000">90 秒</option>
           </select>
         </label>
-      </div>
-      <div class="mode-hint-row">
-        <p class="mode-hint" id="mode-hint"></p>
-        <button id="mode-run" class="mode-run" type="button" hidden>立即检测</button>
-      </div>
+      </section>
       <p class="picker-hint" id="picker-hint" hidden></p>
       <div class="settings-bar" id="settings-bar">
         <span class="settings-status" id="settings-status" role="status" aria-live="polite">检测设置会自动保存</span>
@@ -279,6 +286,7 @@
       <iframe id="auto-frame" class="auto-frame" src="about:blank" title="自动体检" loading="lazy"></iframe>
     </section>
   </main>
+  <script src="api-url.cjs" defer></script>
   <script src="app.js" defer></script>
 </body>
 </html>
