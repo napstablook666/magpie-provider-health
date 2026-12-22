@@ -2485,9 +2485,13 @@
     panelHistory.hidden = !isHist;
     panelAuto.hidden = !isAuto;
     if (isHist) loadHistory();
-    if (isAuto && (!autoFrame.getAttribute("src") || autoFrame.getAttribute("src") === "about:blank")) {
+    if (isAuto) {
       const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
-      autoFrame.src = "auto.html?theme=" + encodeURIComponent(theme);
+      const src = "auto.html?theme=" + encodeURIComponent(theme);
+      if (autoFrame.getAttribute("src") !== src) {
+        autoFrame.style.height = "";
+        autoFrame.src = src;
+      }
     }
   }
 
