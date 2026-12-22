@@ -397,7 +397,8 @@
 
   // 经 Magpie 反向代理访问时页面挂在子路径下；全部接口都用相对路径。
   const dir = location.pathname.endsWith("/") ? location.pathname : location.pathname.replace(/[^/]*$/, "");
-  const api = (path) => (dir || "/") + (path.startsWith("api/") ? "api/auto/" + path.slice(4) : path);
+  const apiBase = location.protocol === "file:" ? "http://127.0.0.1:3498/" : (dir || "/");
+  const api = (path) => apiBase + (path.startsWith("api/") ? "api/auto/" + path.slice(4) : path);
 
   const STATUS = {
     ok: ["完成", "good"], partial: ["部分可用", "warn"], no_valid: ["无可用模型", "bad"],

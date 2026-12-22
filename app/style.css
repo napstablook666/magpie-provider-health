@@ -1725,3 +1725,8 @@ td.detail.has-fallback { white-space: normal; overflow: visible; }
   .panel-lead h2 { font-size: var(--fs-lg); }
   .scope-summary { align-items: flex-start; }
 }
+
+/* 触屏窄窗给浏览器侧边悬浮工具留出安全 gutter，避免遮住检测控件。 */
+@media (max-width: 420px) and (any-pointer: coarse) {
+  main.wrap { padding-inline-end: 48px; }
+}
