@@ -1232,7 +1232,7 @@
 
   async function loadModelCatalog() {
     try {
-      const res = await serviceFetch("api/model-catalog", { cache: "no-store" });
+      const res = await fetch("api/model-catalog", { cache: "no-store" });
       if (!res.ok) throw new Error("HTTP " + res.status);
       const body = await res.json();
       modelCatalog = Array.isArray(body && body.models) ? body.models : [];
@@ -1779,7 +1779,7 @@
   }
 
   async function fetchProviders() {
-    const res = await serviceFetch("api/providers", { cache: "no-store" });
+    const res = await fetch("api/providers", { cache: "no-store" });
     if (!res.ok) throw new Error("HTTP " + res.status);
     const body = await res.json();
     const list = Array.isArray(body && body.providers) ? body.providers : [];
@@ -1964,7 +1964,7 @@
     renderFallbackPanel();
     refreshRunView();
     try {
-      const res = await serviceFetch("api/provider/remove", {
+      const res = await fetch("api/provider/remove", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ id: providerId }),
@@ -2003,7 +2003,7 @@
         if (!fb.running || !fb.runId) continue;
         anyRunning = true;
         try {
-          const res = await serviceFetch("api/provider/fallback?runId=" + encodeURIComponent(fb.runId), { cache: "no-store" });
+          const res = await fetch("api/provider/fallback?runId=" + encodeURIComponent(fb.runId), { cache: "no-store" });
           const body = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(body.message || body.error || "HTTP " + res.status);
           fb.phase = body.phase || fb.phase;
@@ -2060,7 +2060,7 @@
     renderFallbackPanel();
     refreshRunView();
     try {
-      const res = await serviceFetch("api/provider/fallback", {
+      const res = await fetch("api/provider/fallback", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ id: providerId }),
@@ -2434,7 +2434,7 @@
   }
 
   async function fetchState() {
-    const res = await serviceFetch("api/state", { cache: "no-store" });
+    const res = await fetch("api/state", { cache: "no-store" });
     if (!res.ok) throw new Error("HTTP " + res.status);
     return res.json();
   }
@@ -2529,7 +2529,7 @@
 
   async function loadHistory() {
     try {
-      const res = await serviceFetch("api/history", { cache: "no-store" });
+      const res = await fetch("api/history", { cache: "no-store" });
       if (!res.ok) throw new Error("HTTP " + res.status);
       const body = await res.json();
       historyItems = Array.isArray(body && body.items) ? body.items : [];
@@ -2795,7 +2795,7 @@
   async function openDetail(id, initialFilter) {
     disarmConfirm();
     try {
-      const res = await serviceFetch("api/history/" + encodeURIComponent(id), { cache: "no-store" });
+      const res = await fetch("api/history/" + encodeURIComponent(id), { cache: "no-store" });
       if (res.status === 404) {
         // 记录可能已被清掉，刷新一次列表即可。
         detailId = null;
@@ -2871,7 +2871,7 @@
     }
     disarmConfirm();
     try {
-      const res = await serviceFetch("api/history/" + encodeURIComponent(id), { method: "DELETE" });
+      const res = await fetch("api/history/" + encodeURIComponent(id), { method: "DELETE" });
       if (!res.ok && res.status !== 404) throw new Error("HTTP " + res.status);
       historySelected.delete(id);
     } catch (e) {
@@ -2901,7 +2901,7 @@
     }
     disarmConfirm();
     try {
-      const res = await serviceFetch("api/history/delete", {
+      const res = await fetch("api/history/delete", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ ids }),
@@ -2928,7 +2928,7 @@
     }
     disarmConfirm();
     try {
-      const res = await serviceFetch("api/history", { method: "DELETE" });
+      const res = await fetch("api/history", { method: "DELETE" });
       if (!res.ok) throw new Error("HTTP " + res.status);
       historySelected.clear();
     } catch (e) {
@@ -2951,7 +2951,7 @@
     }
     disarmConfirm();
     try {
-      const res = await serviceFetch("api/history/" + encodeURIComponent(id), { method: "DELETE" });
+      const res = await fetch("api/history/" + encodeURIComponent(id), { method: "DELETE" });
       if (!res.ok && res.status !== 404) throw new Error("HTTP " + res.status);
       historySelected.delete(id);
     } catch (e) {
@@ -3016,7 +3016,7 @@
     runBtn.classList.add("busy");
     runBtn.textContent = "检测中…";
     try {
-      const res = await serviceFetch("api/check", {
+      const res = await fetch("api/check", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),
