@@ -1657,3 +1657,71 @@ mark.hit {
 .detail-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 td.detail.has-fallback { white-space: normal; overflow: visible; }
 .fallback-action { white-space: normal; }
+
+/* ---- A · 诊断指挥台层级 ---- */
+.brand-text { display: grid; gap: 2px; }
+.brand-kicker {
+  color: var(--accent);
+  font-size: var(--fs-2xs);
+  font-weight: 750;
+  letter-spacing: .13em;
+  line-height: 1;
+  text-transform: uppercase;
+}
+.scope-summary {
+  order: 3;
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: calc(var(--sp-1) * -1);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line));
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--accent) 6%, var(--panel-2));
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.scope-summary-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 13%, transparent);
+}
+.picker-head .picker-title { order: 1; }
+.picker-head .picker-actions { order: 2; }
+.panel-lead {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--sp-3) var(--sp-5);
+  margin: 0 0 var(--sp-4);
+  padding: var(--sp-1) var(--sp-1) 0;
+}
+.panel-lead h2 { margin: 2px 0 0; font-size: var(--fs-xl); line-height: 1.25; letter-spacing: -.01em; }
+.panel-lead p { margin: 0; max-width: 42ch; color: var(--muted); font-size: var(--fs-sm); text-align: right; }
+.section-eyebrow {
+  color: var(--accent);
+  font-size: var(--fs-2xs);
+  font-weight: 750;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.panel-run .panel-lead + .chips { margin-top: 0; }
+.panel-history .panel-lead { margin-bottom: var(--sp-5); }
+.panel-auto { border-color: color-mix(in srgb, var(--accent) 24%, var(--line)); }
+.auto-frame { border-radius: calc(var(--r-lg) - 1px); }
+
+@media (max-width: 720px) {
+  .panel-lead { align-items: flex-start; flex-direction: column; gap: var(--sp-1); }
+  .panel-lead p { max-width: none; text-align: left; }
+  .scope-summary { margin-top: 0; }
+}
+
+@media (max-width: 420px) {
+  .brand-kicker { font-size: 9px; }
+  .panel-lead h2 { font-size: var(--fs-lg); }
+  .scope-summary { align-items: flex-start; }
+}

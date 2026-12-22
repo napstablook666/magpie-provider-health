@@ -30,6 +30,7 @@
           </svg>
         </span>
         <div class="brand-text">
+          <span class="brand-kicker">健康诊断台</span>
           <h1 id="title">供应商体检</h1>
           <p class="sub" id="sub">逐个检测供应商里你勾选的模型：自动选协议、逐模型探测，告诉你哪些现在真的可用。</p>
         </div>
@@ -42,6 +43,10 @@
         <div class="picker-title">
           <h2>检测范围</h2>
           <span class="picker-count" id="pick-count">已选 0 / 共 0</span>
+        </div>
+        <div class="scope-summary" aria-label="使用提示">
+          <span class="scope-summary-dot" aria-hidden="true"></span>
+          <span>先确定检测范围，再开始诊断；结果会在下方持续更新。</span>
         </div>
         <div class="picker-actions">
           <div class="picker-quick" role="group" aria-label="快速选择">
@@ -127,6 +132,13 @@
     </div>
 
     <section class="panel" id="panel-run" role="tabpanel" aria-labelledby="tab-run">
+      <div class="panel-lead">
+        <div>
+          <span class="section-eyebrow">诊断结果</span>
+          <h2>本次检测总览</h2>
+        </div>
+        <p>先看状态分布，再展开供应商查看模型与协议尝试。</p>
+      </div>
       <section class="chips" id="chips" role="group" aria-label="按状态筛选结果" hidden>
         <button type="button" class="chip" data-filter="all" aria-pressed="true" title="点击查看全部供应商">
           <b id="c-total">0</b><span>供应商</span>
@@ -186,6 +198,13 @@
     </section>
 
     <section class="panel" id="panel-history" role="tabpanel" aria-labelledby="tab-history" hidden>
+      <div class="panel-lead">
+        <div>
+          <span class="section-eyebrow">可追溯</span>
+          <h2>检测记录</h2>
+        </div>
+        <p>打开一条记录可复看当时的范围、状态与明细。</p>
+      </div>
       <div id="history-list-view">
         <h2 class="sr-only">检测历史</h2>
         <div class="history-bar">

@@ -7,51 +7,51 @@
 <style>
   :root {
     color-scheme: light;
-    --bg: #f4f2ec;
-    --panel: #ebe8df;
+    --bg: #f2f5fa;
+    --panel: #eef2f9;
     --card: #ffffff;
-    --line: #e2ded4;
-    --line-strong: #d3cec1;
-    --ink: #1f211e;
-    --muted: #686c64;
-    --faint: #979a92;
-    --accent: #2e6b57;
+    --line: #e2e7f0;
+    --line-strong: #c9d2e1;
+    --ink: #182033;
+    --muted: #64708a;
+    --faint: #8792a8;
+    --accent: #3567e8;
     --accent-ink: #ffffff;
-    --accent-soft: #e2efe9;
-    --good: #23694f;
-    --good-soft: #e0f0e8;
-    --warn: #96570f;
-    --warn-soft: #f7ebd6;
-    --bad: #a43a2d;
-    --bad-soft: #f7e3de;
-    --muted-soft: #ecebe6;
-    --code-bg: #1b1e1a;
-    --code-ink: #d9ded6;
-    --shadow: 0 1px 2px rgba(30, 32, 28, .04), 0 8px 24px -18px rgba(30, 32, 28, .28);
+    --accent-soft: #e8eefc;
+    --good: #1e9e57;
+    --good-soft: #e4f5eb;
+    --warn: #b9741a;
+    --warn-soft: #fbf2e3;
+    --bad: #d43c30;
+    --bad-soft: #fbe9e7;
+    --muted-soft: #eef2f8;
+    --code-bg: #172033;
+    --code-ink: #e9edf4;
+    --shadow: 0 1px 2px rgba(16, 24, 40, .06), 0 8px 24px -18px rgba(16, 24, 40, .24);
   }
   html[data-theme="dark"] {
     color-scheme: dark;
-    --bg: #121411;
-    --panel: #191c18;
-    --card: #1d201c;
-    --line: #2c312b;
-    --line-strong: #3a4039;
-    --ink: #e9e7df;
-    --muted: #a3a79e;
-    --faint: #7c8178;
-    --accent: #67b598;
-    --accent-ink: #0f1c17;
-    --accent-soft: #1f3329;
-    --good: #7fcfae;
-    --good-soft: #1e342a;
-    --warn: #e0a35c;
-    --warn-soft: #3a2b17;
-    --bad: #e58a7d;
+    --bg: #0b0d12;
+    --panel: #141821;
+    --card: #1a1f2a;
+    --line: #252c39;
+    --line-strong: #354051;
+    --ink: #e9edf4;
+    --muted: #8b94a7;
+    --faint: #707b90;
+    --accent: #5b8cff;
+    --accent-ink: #ffffff;
+    --accent-soft: #202d4a;
+    --good: #2fbf71;
+    --good-soft: #193724;
+    --warn: #e8a33d;
+    --warn-soft: #3b2d18;
+    --bad: #f0564a;
     --bad-soft: #3b211d;
-    --muted-soft: #262a25;
-    --code-bg: #101210;
-    --code-ink: #c9cfc6;
-    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 26px -18px rgba(0, 0, 0, .7);
+    --muted-soft: #1c2230;
+    --code-bg: #101521;
+    --code-ink: #dce4f2;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 10px 26px -18px rgba(0, 0, 0, .72);
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; }
@@ -124,7 +124,7 @@
   .adv-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px 18px; margin-top: 12px; }
   .toggle { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; user-select: none; }
   .toggle input { appearance: none; -webkit-appearance: none; width: 34px; height: 20px; border-radius: 999px; background: var(--line-strong); position: relative; cursor: pointer; transition: background .15s; flex: none; margin: 0; }
-  .toggle input::after { content: ""; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #fff; top: 2px; left: 2px; transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+  .toggle input::after { content: ""; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: var(--accent-ink); top: 2px; left: 2px; transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
   .toggle input:checked { background: var(--accent); }
   .toggle input:checked::after { transform: translateX(14px); }
   .toggle input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -219,7 +219,7 @@
   .foot code { word-break: break-all; }
   .toast { position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 14px); background: var(--ink); color: var(--bg); padding: 9px 16px; border-radius: 10px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; max-width: min(90vw, 520px); text-align: center; z-index: 50; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
-  .toast.err { background: var(--bad); color: #fff; }
+  .toast.err { background: var(--bad); color: var(--accent-ink); }
   @media (max-width: 860px) {
     .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .wrap { padding: 18px 14px 36px; }
@@ -231,6 +231,30 @@
     .wrap { padding: 14px 10px 30px; }
     .card-pad { padding: 14px 14px; }
     .results-head { padding: 13px 14px 10px; }
+  }
+  /* 与主页面共享诊断指挥台的层级、留白与强调色。 */
+  body {
+    background: radial-gradient(1100px 420px at 50% -180px, color-mix(in srgb, var(--accent) 12%, transparent), transparent 72%), var(--bg);
+  }
+  .wrap { max-width: 1160px; padding: 32px 24px 52px; }
+  .top { margin-bottom: 24px; }
+  .card, .stat { border-radius: 16px; }
+  .card { border-color: var(--line); }
+  button.primary {
+    background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 62%, #6b4ff0));
+    border-color: transparent;
+    box-shadow: 0 8px 22px color-mix(in srgb, var(--accent) 24%, transparent);
+  }
+  button.primary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .results-head { border-bottom: 1px solid transparent; }
+  .table-wrap { border-top-color: var(--line); }
+  @media (max-width: 720px) {
+    .wrap { padding: 22px 14px 36px; }
+    .top { align-items: flex-start; }
+  }
+  @media (max-width: 420px) {
+    .wrap { padding: 16px 10px 30px; }
+    .top-right { width: 100%; justify-content: space-between; }
   }
 </style>
 </head>
