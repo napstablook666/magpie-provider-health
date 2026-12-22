@@ -10,14 +10,13 @@
 
   const $ = (id) => document.getElementById(id);
 
-  // 允许从仓库直接打开 app/index.html 做视觉验收；正常服务入口仍使用相对 API 路径。
-  const serviceFetch = (input, init) => {
+  // 允许从仓库直接打开 app/index.html 做视觉验收；所有 API 请求（含设置读写）都经过同一 helper。
+  const fetch = (input, init) => {
     if (location.protocol === "file:" && typeof input === "string" && input.startsWith("api/")) {
       input = "http://127.0.0.1:3498/" + input;
     }
     return globalThis.fetch(input, init);
   };
-  const fetch = serviceFetch;
   // 顶部与「本次结果」
   const runBtn = $("run");
   const chips = $("chips");
