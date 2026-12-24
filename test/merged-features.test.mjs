@@ -195,6 +195,51 @@ test("供应商移除：插件类只隐藏、普通供应商删除并记入 dele
     const missing = _internal.removeProviderFromConfig(dir, "missing");
     assert.equal(missing.ok, false);
     assert.equal(missing.status, 404);
+    const mappedDir = mkdtempSync(join(tmpdir(), "provider-health-remove-mapped-"));
+    try {
+      const mappedFile = join(mappedDir, "providers.json");
+      const mappedOriginal = JSON.stringify(
+        {
+          "plain-map": { name: "Mapped Plain", key: "k" },
+          "plug-map": { name: "Mapped Plugin" },
+        },
+        null,
+        2,
+      );
+      writeFileSync(mappedFile, mappedOriginal, "utf8");
+      writeFileSync(join(mappedDir, "plugin-providers.json"), JSON.stringify({ "plug-map": { name: "Mapped Plugin" } }), "utf8");
+
+      const mappedRemoved = _internal.removeProviderFromConfig(mappedDir, "plain-map");
+      assert.equal(mappedRemoved.ok, true);
+      assert.equal(mappedRemoved.mode, "removed");
+      assert.equal(readFileSync(mappedRemoved.backup, "utf8"), mappedOriginal);
+      let mappedDoc = JSON.parse(readFileSync(mappedFile, "utf8"));
+      assert.equal(mappedDoc["plain-map"], undefined);
+      assert.equal(mappedDoc.deleted.at(-1).id, "plain-map");
+
+      const mappedHidden = _internal.removeProviderFromConfig(mappedDir, "plug-map");
+      assert.equal(mappedHidden.ok, true);
+      assert.equal(mappedHidden.mode, "hidden");
+      mappedDoc = JSON.parse(readFileSync(mappedFile, "utf8"));
+      assert.equal(mappedDoc["plug-map"].hidden, true);
+    } finally {
+      rmSync(mappedDir, { recursive: true, force: true });
+    }
+
+    const failedBackupDir = mkdtempSync(join(tmpdir(), "provider-health-remove-backup-fail-"));
+    try {
+      const failedFile = join(failedBackupDir, "providers.json");
+      const failedOriginal = JSON.stringify({ "plain-map": { name: "Backup Protected" } }, null, 2);
+      writeFileSync(failedFile, failedOriginal, "utf8");
+      writeFileSync(join(failedBackupDir, "provider-health-backups"), "not-a-directory", "utf8");
+      const failed = _internal.removeProviderFromConfig(failedBackupDir, "plain-map");
+      assert.equal(failed.ok, false);
+      assert.equal(failed.status, 500);
+      assert.equal(failed.error, "backup_failed");
+      assert.equal(readFileSync(failedFile, "utf8"), failedOriginal, "备份失败时不得改写 providers.json");
+    } finally {
+      rmSync(failedBackupDir, { recursive: true, force: true });
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
