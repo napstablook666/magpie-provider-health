@@ -367,9 +367,11 @@
   const nf = new Intl.NumberFormat("zh-CN");
 
   const params = new URLSearchParams(location.search);
-  const theme = params.get("theme");
-  if (theme === "dark" || theme === "light") document.documentElement.dataset.theme = theme;
-  else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
+  const theme = String(params.get("theme") || "").toLowerCase();
+  const systemTheme = typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
+  document.documentElement.dataset.theme = theme === "dark" || theme === "light" ? theme : systemTheme;
 
   // 经 Magpie 反向代理访问时页面挂在子路径下；全部接口都用相对路径。
   const dir = location.pathname.endsWith("/") ? location.pathname : location.pathname.replace(/[^/]*$/, "");

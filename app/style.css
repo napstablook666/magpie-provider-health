@@ -515,6 +515,20 @@ h1 {
   background: color-mix(in srgb, var(--idle) 18%, transparent);
 }
 
+.pchip-remove {
+  appearance: none;
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--line-strong) 70%, transparent);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-2xs);
+  cursor: pointer;
+}
+.pchip-remove:hover { border-color: color-mix(in srgb, var(--bad) 55%, var(--line)); color: var(--bad); }
+.pchip-remove:disabled { cursor: default; opacity: .55; }
+
 /* 供应商 chips 的展开 / 收起 */
 .picker-toggle {
   appearance: none;
@@ -1085,6 +1099,29 @@ td.name .i {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.copy-name-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.copy-name {
+  appearance: none;
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-xs);
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: var(--fs-2xs);
+  cursor: pointer;
+}
+.copy-name:hover { border-color: var(--accent); color: var(--fg); }
+.copy-name:disabled { cursor: wait; opacity: .65; }
+.copy-feedback { min-width: 0; color: var(--muted); font-size: var(--fs-2xs); white-space: nowrap; }
+.copy-feedback.good { color: var(--ok); }
+.copy-feedback.error { color: var(--bad); }
 td.model { font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--muted); }
 td.model .model-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 td.detail { color: var(--muted); font-size: var(--fs-sm); }

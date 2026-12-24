@@ -68,7 +68,7 @@ This repository is an enhanced fork of [Qiqi-Cici/magpie-provider-health](https:
 | Capability-aware selection | Chat models use the chat chain, vector models only `POST /v1/embeddings`, and image / video / speech models are **skipped without a request** so no generation costs are incurred |
 | 17 fine-grained statuses | Usable, partial, key / sign-in invalid, out of quota, rate limited, region blocked, account restricted, model unavailable, upstream error, request rejected, timeout, unreachable, empty response, no models, non-text models only, disabled, interrupted (plus `pending` while probing) |
 | Chinese error wording | Besides the OpenAI / Anthropic / Gemini error shapes it understands Chinese relays ("无可用渠道" and friends); a `429` carrying `Retry-After` appends "（建议等待 Ns）" to the detail |
-| Concurrency 8 | All `(provider, model)` pairs are flattened into one queue and probed by a worker pool of 8, so one slow provider never stalls the run |
+| Concurrency 32 | All `(provider, model)` pairs are flattened into one queue and probed by a worker pool of 32, so one slow provider never stalls the run |
 | Interruption recovery | An in-flight snapshot is kept on disk, so a run cut short by a magpie host restart / service stop is finished off as an `interrupted` record on the next start instead of vanishing |
 
 ### Scope and options
@@ -568,7 +568,7 @@ magpie-provider-health/
 
 ### Test coverage
 
-Eight test files, 169 cases, all run with `node --test` (plus one real-browser smoke pass over rendering and interaction):
+Eight test files, 171 cases, all run with `node --test` (plus one real-browser smoke pass over rendering and interaction):
 
 - **Unit tests** (`test/plugin.test.mjs`) — mapping HTTP status codes and error messages to statuses; model selection priority.
 - **End-to-end** (`test/plugin.test.mjs`) — local mock gateway covering every status and result ordering.

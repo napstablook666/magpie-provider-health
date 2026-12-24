@@ -19,6 +19,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startService, _internal } from "../lib/server.mjs";
+import { Runner, createTaskPool } from "../lib/auto-runner.mjs";
 
 const {
   SETTINGS_FILE,
@@ -1666,4 +1667,152 @@ test("文档一致性（介绍精简）：description 与 summary 中文且短�
   assert.ok(changelog.indexOf("## [0.1.1]") < oldStart, "0.1.1 段应在 0.1.0 段之上");
   assert.ok(changelog.indexOf("## [0.1.2]") < changelog.indexOf("## [0.1.1]"), "0.1.2 段应在 0.1.1 段之上");
   assert.equal((changelog.match(/^## \[/gm) || []).length, 3, "CHANGELOG 应有 3 个版本段（0.1.2 / 0.1.1 / 0.1.0）");
+});
+
+
+test("自动体检：跨供应商模型任务共享全局并发池", async (t) => {
+  const configDir = makeEmptyConfigDir(t);
+  const runner = new Runner({ configDir, log: () => {} });
+  runner.details = { runId: "pool-regression", providers: {} };
+  runner.persistSoon = () => {};
+  runner._runLog = () => {};
+  runner._appendLedger = () => {};
+  runner._savePicks = async () => ({ ok: true });
+
+  let active = 0;
+  let maxActive = 0;
+  const starts = [];
+  runner._cli = async (args) => {
+    const providerId = args[2];
+    const model = args[3];
+    starts.push(`${providerId}/${model}`);
+    active++;
+    maxActive = Math.max(maxActive, active);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    active--;
+    return { code: 0, stdout: `✓ 1 ms · ${model}`, stderr: "", timedOut: false, aborted: false };
+  };
+
+  const makeItem = (id, prefix) => {
+    const provider = { id, models: [] };
+    const candidates = [`${prefix}-1`, `${prefix}-2`];
+    const summary = {
+      id,
+      status: "pending",
+      phase: "pending",
+      ok: 0,
+      failed: 0,
+      unknown: 0,
+      skipped: 0,
+      untested: 0,
+      tested: 0,
+      changed: false,
+      matched: true,
+      modelsTotal: candidates.length,
+      oldPicks: [],
+      newPicks: [],
+    };
+    return {
+      id,
+      provider,
+      providerAfter: provider,
+      candidates,
+      refresh: "ok",
+      pluginCatalog: true,
+      summary,
+    };
+  };
+  const a = makeItem("p-a", "a");
+  const b = makeItem("p-b", "b");
+  const run = {
+    id: "pool-regression",
+    providers: { "p-a": a.summary, "p-b": b.summary },
+    active: {},
+    progress: {
+      providersDone: 0,
+      providersMatched: 0,
+      modelsTotal: 4,
+      modelsTested: 0,
+      modelsUntested: 0,
+      modelsOk: 0,
+      modelsFailed: 0,
+      modelsUnknown: 0,
+      changed: 0,
+    },
+    heartbeatAt: Date.now(),
+  };
+  const settings = { chunkSize: 4, mode: "all", keepUnknown: true, targetAddPicks: true };
+  const modelPool = createTaskPool(2, () => runner.cancelled);
+
+  await Promise.all([
+    runner._testProvider(run, a, settings, modelPool),
+    runner._testProvider(run, b, settings, modelPool),
+  ]);
+
+  assert.equal(maxActive, 2, "模型任务应受同一个全局并发上限约束");
+  assert.deepEqual(
+    new Set(starts.slice(0, 2)),
+    new Set(["p-a/a-1", "p-b/b-1"]),
+    "首批任务应同时来自两个供应商，不能按供应商整批串行",
+  );
+  assert.equal(run.progress.modelsTested, 4);
+  assert.equal(run.progress.modelsOk, 4);
+
+  const singleProvider = makeItem("p-c", "c");
+  const singleRun = {
+    ...run,
+    providers: { "p-c": singleProvider.summary },
+    active: {},
+    progress: {
+      ...run.progress,
+      providersDone: 0,
+      providersMatched: 0,
+      modelsTotal: singleProvider.candidates.length,
+      modelsTested: 0,
+      modelsUntested: 0,
+      modelsOk: 0,
+      modelsFailed: 0,
+      modelsUnknown: 0,
+      changed: 0,
+    },
+  };
+  const singleProviderPool = createTaskPool(2, () => runner.cancelled);
+  starts.length = 0;
+  active = 0;
+  maxActive = 0;
+  await runner._testProvider(singleRun, singleProvider, settings, singleProviderPool);
+
+  assert.equal(maxActive, 2, "同一供应商的模型也应并行占用全局槽位");
+  assert.deepEqual(new Set(starts.slice(0, 2)), new Set(["p-c/c-1", "p-c/c-2"]));
+  assert.equal(singleRun.progress.modelsTested, 2);
+  assert.equal(singleRun.progress.modelsOk, 2);
+});
+
+
+test("前端回归：Magpie 主题、供应商复制反馈与范围移除入口齐备", () => {
+  const appJs = readFileSync(join(APP_DIR, "app.js"), "utf8");
+  const autoHtml = readFileSync(join(APP_DIR, "auto.html"), "utf8");
+  const bootJs = readFileSync(join(ROOT, "page", "boot.js"), "utf8");
+  const indexHtml = readFileSync(join(APP_DIR, "index.html"), "utf8");
+  const css = readFileSync(join(APP_DIR, "style.css"), "utf8");
+
+  assert.match(appJs, /String\(params\.get\("theme"\) \|\| ""\)\.toLowerCase\(\)/);
+  assert.match(appJs, /navigator\.clipboard\.writeText/);
+  assert.match(appJs, /document\.execCommand\("copy"\)/);
+  assert.match(appJs, /复制失败，请手动复制名称/);
+  assert.match(appJs, /providerCopyAction\(nameText\)/);
+  assert.match(appJs, /className = "pchip-remove"/);
+  assert.match(appJs, /onPickerRemoveClick\(p\.id, remove\)/);
+  assert.match(appJs, /fetch\("api\/provider\/remove"/);
+  assert.match(appJs, /selectedIds = new Set\(providers\.map/);
+  assert.match(appJs, /pickNone\.addEventListener\("click"/);
+
+  assert.match(bootJs, /current\.dark/);
+  assert.match(bootJs, /current\.theme \|\| current\.colorScheme/);
+  assert.match(autoHtml, /const theme = String\(params\.get\("theme"\) \|\| ""\)\.toLowerCase\(\)/);
+  assert.match(autoHtml, /prefers-color-scheme: dark/);
+  assert.match(indexHtml, /id="picker-list"/);
+  assert.match(css, /\.pchip-remove\s*\{/);
+  assert.match(css, /\.copy-name\s*\{/);
+  assert.match(css, /\.copy-feedback\.error/);
 });

@@ -1,12 +1,11 @@
 (function () {
   // ---- 主题 ----
   const params = new URLSearchParams(location.search);
-  const themeParam = params.get("theme");
-  if (themeParam === "light" || themeParam === "dark") {
-    document.documentElement.dataset.theme = themeParam;
-  } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
-    document.documentElement.dataset.theme = "light";
-  }
+  const themeParam = String(params.get("theme") || "").toLowerCase();
+  const systemTheme = typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: light)").matches
+    ? "light"
+    : "dark";
+  document.documentElement.dataset.theme = themeParam === "light" || themeParam === "dark" ? themeParam : systemTheme;
 
   const $ = (id) => document.getElementById(id);
 
@@ -377,6 +376,7 @@
   let knownIds = new Set(); // 上一次已知的供应商 id（用于刷新时保留选中项）
   let selectedIds = new Set();
   let providerError = "";
+  let removingProviderId = "";
   // 检测粒度：页面默认「逐个检测所选模型」；快速模式只测 1 个代表模型。
   let checkMode = "selected";
   // 服务端默认超时（/api/providers 的 defaultTimeoutMs）与是否已被用户手动改过
@@ -727,6 +727,76 @@
     return btn;
   }
 
+  async function copyText(text) {
+    const value = String(text ?? "");
+    const previousFocus = document.activeElement;
+    if (typeof navigator !== "undefined" && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(value);
+        return;
+      } catch {
+        // Embedded pages can deny Clipboard API access but still allow copy commands.
+      }
+    }
+    const area = document.createElement("textarea");
+    area.value = value;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    let copied = false;
+    try {
+      document.body.appendChild(area);
+      area.focus();
+      area.select();
+      area.setSelectionRange(0, area.value.length);
+      copied = typeof document.execCommand === "function" && document.execCommand("copy");
+    } finally {
+      area.remove();
+      previousFocus?.focus?.({ preventScroll: true });
+    }
+    if (!copied) throw new Error("clipboard unavailable");
+  }
+
+  function providerCopyAction(name) {
+    const wrap = document.createElement("span");
+    wrap.className = "copy-name-wrap";
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "copy-name";
+    button.textContent = "复制";
+    button.title = "复制供应商名称";
+    button.setAttribute("aria-label", "复制供应商名称");
+    const feedback = document.createElement("span");
+    feedback.className = "copy-feedback";
+    feedback.setAttribute("role", "status");
+    feedback.setAttribute("aria-live", "polite");
+    let clearTimer = 0;
+    button.addEventListener("click", async (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      button.disabled = true;
+      feedback.className = "copy-feedback";
+      feedback.textContent = "复制中…";
+      try {
+        await copyText(name);
+        feedback.className = "copy-feedback good";
+        feedback.textContent = "已复制";
+        clearTimeout(clearTimer);
+        clearTimer = setTimeout(() => {
+          feedback.textContent = "";
+          feedback.className = "copy-feedback";
+        }, 2200);
+      } catch {
+        feedback.className = "copy-feedback error";
+        feedback.textContent = "复制失败，请手动复制名称";
+      } finally {
+        button.disabled = false;
+      }
+    });
+    wrap.append(button, feedback);
+    return wrap;
+  }
+
   // 模型明细子行：模型名 + 协议徽标 | 状态胶囊 | 延迟 | 详情（第 2 列留空，形成分组缩进）。
   // 模型行自身也能展开看逐次尝试（独立的 aria-expanded 状态）。
   function buildModelRow(providerKey, model, hitPositions, expanded) {
@@ -890,7 +960,7 @@
         n.textContent = nameText;
         i.textContent = idText;
       }
-      tdName.append(n, i);
+      tdName.append(n, i, providerCopyAction(nameText));
 
       const tdModel = document.createElement("td");
       tdModel.className = "model c-model";
@@ -1025,6 +1095,20 @@
       name.textContent = p.name || p.id;
 
       label.append(box, name);
+
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "pchip-remove";
+      remove.textContent = removingProviderId === p.id ? "移除中…" : "移除";
+      remove.title = "移除供应商（需要再次点击确认）";
+      remove.setAttribute("aria-label", "移除供应商 " + (p.name || p.id));
+      remove.disabled = running || removingProviderId === p.id;
+      remove.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onPickerRemoveClick(p.id, remove);
+      });
+      label.appendChild(remove);
       if (p.off) {
         const off = document.createElement("span");
         off.className = "pchip-off";
@@ -1060,6 +1144,11 @@
     pickCount.textContent = "已选 " + picked + " / 共 " + total;
     updateModeHint();
     if (!total) return; // 空列表的提示由 renderPicker 负责
+    if (providerError) {
+      pickerHint.hidden = false;
+      pickerHint.textContent = providerError;
+      return;
+    }
     if (picked === 0 && !modelsOverrideProviders()) {
       pickerHint.hidden = false;
       pickerHint.textContent = "请至少选择一个供应商。";
@@ -1985,6 +2074,52 @@
     }
     renderFallbackPanel();
     refreshRunView();
+  }
+
+  async function onPickerRemoveClick(providerId, btn) {
+    const key = "pcrm:" + providerId;
+    if (!isArmed(key)) {
+      armConfirm(key, btn, { armedLabel: "再点一次确认移除" });
+      return;
+    }
+    disarmConfirm();
+    if (isRunning()) {
+      providerError = "检测正在进行中，请完成后再移除供应商";
+      renderPicker();
+      return;
+    }
+    const provider = providers.find((item) => item.id === providerId);
+    const providerName = provider?.name || providerId;
+    removingProviderId = providerId;
+    providerError = "正在移除「" + providerName + "」…";
+    renderPicker();
+    try {
+      const res = await fetch("api/provider/remove", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id: providerId }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.message || body.error || "HTTP " + res.status);
+
+      selectedIds.delete(providerId);
+      knownIds.delete(providerId);
+      selectedModels = new Set([...selectedModels].filter((keyName) => !keyName.startsWith(providerId + "/")));
+      providers = providers.filter((item) => item.id !== providerId);
+      removingProviderId = "";
+      providerError = "";
+      pruneSelectedModels();
+      renderPicker();
+      scheduleSaveSettings();
+      await refreshProviders();
+      loadModelCatalog();
+      setSettingsStatus("已移除供应商：" + providerName, "saved");
+    } catch (error) {
+      removingProviderId = "";
+      providerError = "移除失败：" + errText(error);
+      renderPicker();
+      setSettingsStatus(providerError, "error");
+    }
   }
 
   function scheduleFallbackPoll() {
