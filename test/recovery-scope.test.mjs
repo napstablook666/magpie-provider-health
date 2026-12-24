@@ -1228,6 +1228,9 @@ test("前端样式（布局 / 模型范围 / 中断）：新选择器齐备、ma
     ".mode-hint",
     ".pill.bad",
     "main.wrap",
+    ".workspace-main",
+    ".result-tbl tr.row",
+    ".result-tbl .provider-copy",
     ".detail-meta b.wrap",
   ]) {
     assert.ok(css.includes(sel), `style.css 缺少 ${sel} 规则`);
@@ -1237,6 +1240,9 @@ test("前端样式（布局 / 模型范围 / 中断）：新选择器齐备、ma
   assert.match(css, /main\.wrap\s*\{[^}]*max-width/, "main.wrap 应收窄（max-width）");
   assert.match(css, /\.detail-meta b\.wrap\s*\{[^}]*white-space:\s*normal/, ".detail-meta b.wrap 应仍可换行");
   assert.ok(!/(^|\n)\.wrap\s*\{/m.test(code), "不应再有用裸 .wrap 定义页面容器（会与 .detail-meta b.wrap 冲突）");
+  assert.match(css, /\.workspace-main\s*\{[^}]*display:\s*flex/, "右侧工作区应是同一列流式容器");
+  assert.match(css, /@media \(max-width: 720px\)[\s\S]*\.result-tbl tr\.row,[\s\S]*display:\s*grid/, "窄屏结果应切换为堆叠卡片");
+  assert.match(css, /\.result-tbl \.provider-copy,[\s\S]*white-space:\s*normal/, "窄屏供应商名称应完整换行");
 
   assert.match(css, /\.picker-list\.collapsed\s*\{[^}]*overflow:\s*hidden/, "折叠态应裁掉溢出行");
   assert.match(css, /\.picker-list\.muted\s*\{[^}]*opacity/, "弱化态应降低不透明度");
