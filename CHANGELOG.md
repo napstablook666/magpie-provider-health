@@ -15,6 +15,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 - **Navigation and copy affordance**: providers, models, batch detection, result review and cleanup are separated in the main workspace navigation; provider names are copy buttons with an in-page success/error status and keyboard focus treatment.
 - **紧凑响应式结果区**：右侧标签页与结果、历史、清理内容改为同一流式列；720px 及以下结果行切换为可换行堆叠卡片，完整显示供应商、状态、延迟和诊断，展开的模型与协议尝试继续保留。
 - 修复宽屏结果与历史详情中失效状态徽标的列宽和换行，确保“密钥 / 登录失效”等完整显示。
+- 修复窄屏切换到失效清理时重置页面滚动，避免常驻导航覆盖首条候选和“全选确认”按钮。
 
 ## [0.1.2] - 2026-12-18
 

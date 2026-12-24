@@ -1208,6 +1208,7 @@ test("前端静态（模型范围与刷新修复）：app.js 标记、POST 载�
 test("前端样式（布局 / 模型范围 / 中断）：新选择器齐备、main.wrap 限定、主题块外零硬编码色值、窄屏与动效降级保留", () => {
   const css = readFileSync(join(APP_DIR, "style.css"), "utf8");
   const code = stripCommentsAndThemeBlocks(css);
+  const appJs = readFileSync(join(APP_DIR, "app.js"), "utf8");
 
   // 主题块之外不许出现硬编码色值
   const hex = code.match(/#[0-9a-fA-F]{3,8}\b/g) || [];
@@ -1245,6 +1246,9 @@ test("前端样式（布局 / 模型范围 / 中断）：新选择器齐备、ma
   assert.match(css, /\.result-tbl \.provider-copy,[\s\S]*white-space:\s*normal/, "窄屏供应商名称应完整换行");
   assert.match(css, /\.result-tbl th\.c-status, \.result-tbl td\.c-status \{ width: 19%;/, "宽屏状态列应完整容纳失效徽标");
   assert.match(css, /\.result-tbl td\.c-status \{ white-space: normal; overflow: visible;/, "状态徽标不应被宽屏单元格裁切");
+  assert.match(appJs, /function resetWorkspaceScroll\(\)[\s\S]*window\.scrollTo\(0, 0\)/, "切换工作区时应复位页面滚动，避免 sticky 导航遮住内容");
+  assert.match(appJs, /function focusWorkspace\(workspace\) \{\s*resetWorkspaceScroll\(\)/, "工作区切换应先复位滚动位置");
+  assert.equal((appJs.match(/cleanupPanel\.scrollIntoView/g) || []).length, 0, "清理面板不应直接滚到 sticky 导航下方");
 
   assert.match(css, /\.picker-list\.collapsed\s*\{[^}]*overflow:\s*hidden/, "折叠态应裁掉溢出行");
   assert.match(css, /\.picker-list\.muted\s*\{[^}]*opacity/, "弱化态应降低不透明度");

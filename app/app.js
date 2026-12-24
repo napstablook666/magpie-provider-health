@@ -661,7 +661,13 @@
     renderCleanupPanels();
   }
 
+  function resetWorkspaceScroll() {
+    if (typeof window === "undefined" || typeof window.scrollTo !== "function") return;
+    window.scrollTo(0, 0);
+  }
+
   function focusWorkspace(workspace) {
+    resetWorkspaceScroll();
     const buttons = [navProviders, navBatch, navReview, navCleanup];
     for (const button of buttons) {
       if (!button) continue;
@@ -680,7 +686,6 @@
       cleanupFocus = false;
       cleanupPanel.hidden = true;
       switchTab("run");
-      picker.scrollIntoView({ block: "start", behavior: "smooth" });
     } else if (workspace === "review") {
       picker.hidden = true;
       cleanupFocus = false;
@@ -691,7 +696,6 @@
       cleanupFocus = true;
       switchTab("run");
       renderCleanupPanels();
-      cleanupPanel.scrollIntoView({ block: "start", behavior: "smooth" });
     }
   }
 
