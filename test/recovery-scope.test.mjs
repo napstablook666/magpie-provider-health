@@ -1243,6 +1243,8 @@ test("前端样式（布局 / 模型范围 / 中断）：新选择器齐备、ma
   assert.match(css, /\.workspace-main\s*\{[^}]*display:\s*flex/, "右侧工作区应是同一列流式容器");
   assert.match(css, /@media \(max-width: 720px\)[\s\S]*\.result-tbl tr\.row,[\s\S]*display:\s*grid/, "窄屏结果应切换为堆叠卡片");
   assert.match(css, /\.result-tbl \.provider-copy,[\s\S]*white-space:\s*normal/, "窄屏供应商名称应完整换行");
+  assert.match(css, /\.result-tbl th\.c-status, \.result-tbl td\.c-status \{ width: 19%;/, "宽屏状态列应完整容纳失效徽标");
+  assert.match(css, /\.result-tbl td\.c-status \{ white-space: normal; overflow: visible;/, "状态徽标不应被宽屏单元格裁切");
 
   assert.match(css, /\.picker-list\.collapsed\s*\{[^}]*overflow:\s*hidden/, "折叠态应裁掉溢出行");
   assert.match(css, /\.picker-list\.muted\s*\{[^}]*opacity/, "弱化态应降低不透明度");

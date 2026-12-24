@@ -1122,9 +1122,11 @@ td.latency.bad { color: var(--bad); }
 .result-tbl th.c-exp, .result-tbl td.c-exp { width: 5%; padding-right: 0; text-align: center; }
 .result-tbl th.c-name, .result-tbl td.c-name { width: 21%; }
 .result-tbl th.c-model, .result-tbl td.c-model { width: 18%; }
-.result-tbl th.c-status, .result-tbl td.c-status { width: 13%; }
+.result-tbl th.c-status, .result-tbl td.c-status { width: 19%; }
 .result-tbl th.c-lat, .result-tbl td.c-lat { width: 9%; }
-.result-tbl th.c-detail, .result-tbl td.c-detail { width: 34%; }
+.result-tbl th.c-detail, .result-tbl td.c-detail { width: 28%; }
+.result-tbl td.c-status { white-space: normal; overflow: visible; text-overflow: clip; }
+.result-tbl td.c-status .pill { white-space: normal; line-height: 1.35; }
 
 /* 展开按钮 */
 .exp-btn {
