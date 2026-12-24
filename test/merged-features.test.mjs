@@ -286,3 +286,53 @@ test("补测全部模型：可用时只更新该供应商勾选，无可用时�
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+test("批量清理已确认失效模型：保留其他勾选并创建可回滚备份", () => {
+  const dir = mkdtempSync(join(tmpdir(), "provider-health-model-remove-"));
+  try {
+    const file = join(dir, "providers.json");
+    writeFileSync(file, JSON.stringify({
+      providers: [
+        { id: "p1", name: "Provider One", models: ["bad-model", "keep-model", { id: "object-model" }] },
+        { id: "p2", name: "Provider Two", models: ["other-model"] },
+      ],
+    }, null, 2), "utf8");
+    const out = _internal.removeModelsFromConfig(dir, [
+      { providerId: "p1", modelId: "bad-model" },
+      { providerId: "p1", modelId: "object-model" },
+      { providerId: "p1", modelId: "bad-model" },
+      { providerId: "missing", modelId: "ghost" },
+    ], true);
+    assert.equal(out.ok, true);
+    assert.equal(out.removed.length, 2);
+    assert.equal(out.skipped.length, 1);
+    assert.ok(existsSync(out.backup));
+    const doc = JSON.parse(readFileSync(file, "utf8"));
+    assert.deepEqual(doc.providers[0].models, ["keep-model"]);
+    assert.deepEqual(doc.providers[1].models, ["other-model"]);
+    assert.deepEqual(JSON.parse(readFileSync(out.backup, "utf8")).providers[0].models, ["bad-model", "keep-model", { id: "object-model" }]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("批量清理未确认或无匹配模型：拒绝危险请求且不改动配置", () => {
+  const dir = mkdtempSync(join(tmpdir(), "provider-health-model-remove-guard-"));
+  try {
+    const file = join(dir, "providers.json");
+    const original = { providers: [{ id: "p1", models: ["keep-model"] }] };
+    writeFileSync(file, JSON.stringify(original), "utf8");
+    const denied = _internal.removeModelsFromConfig(dir, [{ providerId: "p1", modelId: "keep-model" }], false);
+    assert.equal(denied.ok, false);
+    assert.equal(denied.error, "confirmation_required");
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), original);
+    const unmatched = _internal.removeModelsFromConfig(dir, [{ providerId: "p1", modelId: "missing-model" }], true);
+    assert.equal(unmatched.ok, true);
+    assert.deepEqual(unmatched.removed, []);
+    assert.equal(unmatched.skipped[0].reason, "model_not_picked");
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), original);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

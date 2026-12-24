@@ -41,6 +41,8 @@ This repository is an enhanced fork of [Qiqi-Cici/magpie-provider-health](https:
 - **Model-name autocomplete**: both model inputs suggest matches for any fragment (for example `6.1` → `gpt-6.1-sol`) with keyboard navigation and provider hints.
 - **Inline run button**: the manual tab adds “立即检测 · N 个模型” next to the selected-model hint.
 - **API check-in excluded**: the sign-in-only `api-checkin` provider is excluded from manual checks, autocomplete and automatic checks.
+- **Reviewable state and cleanup**: current results and history details retain per-model outcomes; deterministic failures (auth, region, risk, missing model, explicit empty response) enter a review queue for multi-select cleanup. A rollback backup is made before writing. Rate limits, quota, network, timeout, upstream and interrupted outcomes stay for human review.
+- **Clear workspaces and copy**: providers, models, batch detection, result review and invalid-model cleanup have separate workspace navigation; click a provider name to copy it, with an in-page status when the clipboard is unavailable.
 ## Screenshots
 
 <p align="center">
@@ -345,6 +347,8 @@ Restart the plugin host (or toggle the plugin off and on in magpie) for a new po
 | `GET` | `/api/history` | `{ items: [...] }`, record summaries without `results` / `attempts`, newest first |
 | `GET` | `/api/history/:id` | `{ record: {...} }` including `results`; `404` when missing |
 | `POST` | `/api/history/delete` | Bulk delete with body `{ "ids": ["…"] }`, returns `{ deleted: N, ids: [...] }` |
+| `POST` | `/api/models/remove` | Bulk cleanup for confirmed-invalid models. Body `{ "confirmed": true, "items": [{ "providerId": "…", "modelId": "…" }] }`; removes only matching picks from `providers.json`, creates a `providers-models-remove-*.json` backup first, and returns `409 busy` while a check or fallback is running |
+| `POST` | `/api/provider/remove` | Removes or hides a provider; exposed by the page only after fallback confirms every tested model failed with no unknown result, with a rollback backup |
 | `DELETE` | `/api/history/:id` | `{ deleted: true }`; `404` when missing |
 | `DELETE` | `/api/history` | `{ cleared: true, removed: N }` |
 
@@ -568,7 +572,7 @@ magpie-provider-health/
 
 ### Test coverage
 
-Eight test files, 169 cases, all run with `node --test` (plus one real-browser smoke pass over rendering and interaction):
+Eight test files, 171 cases, all run with `node --test` (plus one real-browser smoke pass over rendering and interaction):
 
 - **Unit tests** (`test/plugin.test.mjs`) — mapping HTTP status codes and error messages to statuses; model selection priority.
 - **End-to-end** (`test/plugin.test.mjs`) — local mock gateway covering every status and result ordering.

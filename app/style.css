@@ -1657,3 +1657,95 @@ mark.hit {
 .detail-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 td.detail.has-fallback { white-space: normal; overflow: visible; }
 .fallback-action { white-space: normal; }
+
+
+/* 指挥台工作区：导航只改变视图焦点，不改变检测状态或已保存选择。 */
+.workspace-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  margin: 0 auto var(--sp-4);
+  padding: var(--sp-1);
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--r-pill);
+  background: var(--panel);
+  box-shadow: var(--shadow-sm);
+}
+.workspace-link {
+  min-height: 34px;
+  padding: 6px var(--sp-3);
+  border: 1px solid transparent;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-weight: 650;
+  cursor: pointer;
+  transition: background var(--t-fast), color var(--t-fast), border-color var(--t-fast), transform var(--t-fast);
+}
+.workspace-link:hover { color: var(--fg); background: var(--panel-2); }
+.workspace-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.workspace-link.active { color: var(--accent-strong); border-color: color-mix(in srgb, var(--accent) 38%, var(--line)); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+.workspace-link:disabled { opacity: .55; cursor: default; }
+.copy-status { min-height: 20px; margin-left: auto; padding: 3px var(--sp-2); color: var(--muted); font-size: var(--fs-xs); }
+.copy-status[data-state="ok"] { color: var(--ok); }
+.copy-status[data-state="error"] { color: var(--bad); }
+
+/* 供应商名称是可操作的复制按钮，但视觉上仍保持表格 / chip 的文字层级。 */
+.pchip-name,
+.provider-copy,
+.cleanup-provider {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pchip-name { padding: 0; }
+.pchip-name:hover,
+.provider-copy:hover,
+.cleanup-provider:hover { color: var(--accent-strong); text-decoration: underline; text-underline-offset: 3px; }
+.pchip-name:focus-visible,
+.provider-copy:focus-visible,
+.cleanup-provider:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-xs); }
+.provider-copy { display: block; max-width: 100%; padding: 0; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.cleanup-panel {
+  margin: var(--sp-4) 0;
+  padding: var(--sp-4);
+  border: 1px solid color-mix(in srgb, var(--bad) 28%, var(--line));
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--bad) 4%, var(--panel));
+  box-shadow: var(--shadow-sm);
+}
+.cleanup-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-4); }
+.cleanup-title { margin: 0; color: var(--fg); font-size: var(--fs-md); }
+.cleanup-summary { margin: var(--sp-1) 0 0; color: var(--muted); font-size: var(--fs-sm); line-height: 1.5; }
+.cleanup-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); flex-wrap: wrap; }
+.cleanup-list { display: grid; gap: var(--sp-1); margin-top: var(--sp-3); }
+.cleanup-item { display: grid; grid-template-columns: auto minmax(100px, 1fr) minmax(120px, 1.4fr) auto; align-items: center; gap: var(--sp-2); min-height: 42px; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--panel-2); transition: border-color var(--t-fast), background var(--t-fast), box-shadow var(--t-fast); }
+.cleanup-item:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: color-mix(in srgb, var(--accent) 5%, var(--panel-2)); }
+.cleanup-item:focus-within { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; }
+.cleanup-item.selected { border-color: color-mix(in srgb, var(--bad) 48%, var(--line)); background: color-mix(in srgb, var(--bad) 8%, var(--panel-2)); }
+.cleanup-item input { width: 16px; height: 16px; accent-color: var(--bad); cursor: pointer; }
+.cleanup-item input:disabled { cursor: default; }
+.cleanup-model { min-width: 0; color: var(--fg); font-family: var(--font-mono); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cleanup-empty { padding: var(--sp-4); border: 1px dashed var(--line); border-radius: var(--r-sm); color: var(--muted); font-size: var(--fs-sm); line-height: 1.6; text-align: center; }
+.cleanup-note { min-height: 20px; margin: var(--sp-2) 0 0; color: var(--muted); font-size: var(--fs-xs); line-height: 1.5; }
+.cleanup-note[data-state="ok"] { color: var(--ok); }
+.cleanup-note[data-state="error"] { color: var(--bad); }
+.cleanup-panel .mini.danger:disabled { opacity: .55; cursor: default; }
+.copy-fallback-input { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+@media (max-width: 680px) {
+  .workspace-nav { align-items: stretch; flex-wrap: wrap; border-radius: var(--r-md); }
+  .workspace-link { flex: 1 1 calc(50% - var(--sp-1)); }
+  .copy-status { flex: 1 0 100%; margin-left: 0; padding-left: var(--sp-2); }
+  .cleanup-head { flex-direction: column; }
+  .cleanup-actions { justify-content: flex-start; }
+  .cleanup-item { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .cleanup-model { grid-column: 2 / -1; }
+}

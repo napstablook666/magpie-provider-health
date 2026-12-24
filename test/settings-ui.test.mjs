@@ -1388,6 +1388,7 @@ test("前端静态（app.js 行为）：400ms 防抖保存、PUT 载荷、事件
 
 test("前端样式（已选模型 / 设置栏 / 美化）：新选择器齐备、主题块外零硬编码色值、720 / 420 媒体查询覆盖新元素", () => {
   const css = readFileSync(join(APP_DIR, "style.css"), "utf8");
+  const appJs = readFileSync(join(APP_DIR, "app.js"), "utf8");
   const code = stripCommentsAndThemeBlocks(css);
 
   // 主题块之外不许出现硬编码色值
@@ -1465,6 +1466,19 @@ test("前端样式（已选模型 / 设置栏 / 美化）：新选择器齐备�
   assert.match(block420, /\.msel-prov\s*\{[^}]*max-width/, "420px 的 .msel-prov 应设更窄的 max-width");
   assert.ok(block420.includes(".msel-head"), "420px 应调整 .msel-head 对齐");
   assert.ok(block420.includes(".settings-bar"), "420px 应调整 .settings-bar 间距");
+
+  // 指挥台导航、失效复核与供应商名称复制：DOM、行为和交互状态保持同一套静态契约。
+  const html = readFileSync(join(APP_DIR, "index.html"), "utf8");
+  for (const id of ["workspace-nav", "nav-providers", "nav-batch", "nav-review", "nav-cleanup", "copy-status", "cleanup-panel", "cleanup-list", "cleanup-apply", "detail-cleanup-panel"]) {
+    assert.match(html, new RegExp(`id="${id}"`), `index.html 缺少 ${id}`);
+  }
+  assert.match(appJs, /api\/models\/remove/, "app.js 应调用模型批量清理接口");
+  assert.match(appJs, /navigator\.clipboard/, "供应商名称应优先使用 Clipboard API");
+  assert.match(appJs, /CONFIRMED_INVALID = new Set\(\["auth", "region", "risk", "model", "bad", "empty"\]\)/, "清理候选只包含确定性失效状态");
+  assert.match(css, /\.workspace-link\.active\s*\{/, "工作区导航应有激活态");
+  assert.match(css, /\.cleanup-item:hover\s*\{/, "失效候选应有 hover 状态");
+  assert.match(css, /\.cleanup-item:focus-within\s*\{/, "失效候选应有 focus 状态");
+  assert.match(css, /\.cleanup-panel \.mini\.danger:disabled\s*\{/, "清理按钮应有 disabled 状态");
 });
 
 // ============================================================

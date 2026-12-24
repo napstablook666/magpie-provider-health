@@ -79,6 +79,26 @@
   const panelAuto = $("panel-auto");
   const autoFrame = $("auto-frame");
 
+  // 工作台导航与失效模型复核
+  const navProviders = $("nav-providers");
+  const navBatch = $("nav-batch");
+  const navReview = $("nav-review");
+  const navCleanup = $("nav-cleanup");
+  const copyStatus = $("copy-status");
+  const cleanupPanel = $("cleanup-panel");
+  const cleanupSummary = $("cleanup-summary");
+  const cleanupList = $("cleanup-list");
+  const cleanupNote = $("cleanup-note");
+  const cleanupSelectAll = $("cleanup-select-all");
+  const cleanupClear = $("cleanup-clear");
+  const cleanupApply = $("cleanup-apply");
+  const detailCleanupPanel = $("detail-cleanup-panel");
+  const detailCleanupSummary = $("detail-cleanup-summary");
+  const detailCleanupList = $("detail-cleanup-list");
+  const detailCleanupNote = $("detail-cleanup-note");
+  const detailCleanupSelectAll = $("detail-cleanup-select-all");
+  const detailCleanupClear = $("detail-cleanup-clear");
+  const detailCleanupApply = $("detail-cleanup-apply");
   // 检测记录（历史）
   const histListView = $("history-list-view");
   const histDetailView = $("history-detail-view");
@@ -425,6 +445,14 @@
   let fallbackJobs = new Map(); // 指定模型未通过后的「补测全部模型」任务：providerId → 任务状态
   let fallbackPollTimer = null;
   let fallbackStartBusy = false;
+  // 失效模型复核：只把确定性失败列入候选；限流、额度、网络、超时、上游故障与中断保持人工判断。
+  const CONFIRMED_INVALID = new Set(["auth", "region", "risk", "model", "bad", "empty"]);
+  let cleanupSelected = new Set();
+  let cleanupRemoved = new Set();
+  let cleanupRunning = false;
+  let cleanupError = "";
+  let cleanupNotice = "";
+  let cleanupFocus = false;
 
   // 二次点击确认（删除 / 清空），避免使用被沙箱拦截的 confirm
   const armed = { key: "", btn: null, timer: null, restore: null };
@@ -433,6 +461,246 @@
     return e && e.message ? e.message : String(e);
   }
 
+
+  function setCopyStatus(text, kind = "") {
+    if (!copyStatus) return;
+    copyStatus.textContent = text || "";
+    copyStatus.dataset.state = kind;
+    if (setCopyStatus.timer) clearTimeout(setCopyStatus.timer);
+    if (text) setCopyStatus.timer = setTimeout(() => {
+      copyStatus.textContent = "";
+      copyStatus.dataset.state = "";
+    }, 2400);
+  }
+
+  async function copyProviderName(name) {
+    const value = String(name || "").trim();
+    if (!value) return;
+    let fallbackInput = null;
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        await navigator.clipboard.writeText(value);
+      } else {
+        fallbackInput = document.createElement("textarea");
+        fallbackInput.value = value;
+        fallbackInput.setAttribute("readonly", "");
+        fallbackInput.className = "copy-fallback-input";
+        document.body.appendChild(fallbackInput);
+        fallbackInput.select();
+        if (!document.execCommand("copy")) throw new Error("clipboard unavailable");
+      }
+      setCopyStatus("已复制供应商名称", "ok");
+    } catch {
+      setCopyStatus("复制失败，请手动选择名称", "error");
+    } finally {
+      fallbackInput?.remove();
+    }
+  }
+
+  function cleanupKey(providerId, modelId) {
+    return providerId + "\u0000" + modelId;
+  }
+
+  function cleanupModelId(model) {
+    if (!model || typeof model !== "object") return "";
+    return String(model.model || model.id || model.name || "").trim();
+  }
+
+  function cleanupCandidates(results) {
+    const candidates = [];
+    const seen = new Set();
+    for (const result of Array.isArray(results) ? results : []) {
+      const providerId = String(result?.id || result?.providerId || "").trim();
+      const providerName = String(result?.name || providerId).trim();
+      const models = Array.isArray(result?.models) && result.models.length
+        ? result.models
+        : result?.model ? [result] : [];
+      for (const model of models) {
+        const modelId = cleanupModelId(model);
+        const status = String(model?.status || result?.status || "").toLowerCase();
+        if (!providerId || !modelId || !CONFIRMED_INVALID.has(status)) continue;
+        const key = cleanupKey(providerId, modelId);
+        if (seen.has(key) || cleanupRemoved.has(key)) continue;
+        seen.add(key);
+        candidates.push({ key, providerId, providerName, modelId, status, label: model?.label || modelId });
+      }
+    }
+    return candidates;
+  }
+
+  function cleanupSourceResults(detail = false) {
+    if (detail) return Array.isArray(detailRecord?.results) ? detailRecord.results : [];
+    return Array.isArray(lastJob?.results) ? lastJob.results : [];
+  }
+
+  function renderCleanupPanel(panel, summary, list, note, selectAll, clear, apply, results, force = false) {
+    if (!panel || !summary || !list || !note) return [];
+    const candidates = cleanupCandidates(results);
+    const selected = candidates.filter((item) => cleanupSelected.has(item.key));
+    const available = candidates.length;
+    panel.hidden = !force && available === 0 && !cleanupError && !cleanupNotice;
+    summary.textContent = cleanupRunning
+      ? "正在写入配置，请稍候…"
+      : available
+        ? `发现 ${available} 个确定性失效模型，可批量清理已确认项。`
+        : "没有可直接确认清理的模型。";
+    list.replaceChildren();
+    if (!available) {
+      const empty = document.createElement("div");
+      empty.className = "cleanup-empty";
+      empty.textContent = cleanupError || cleanupNotice || "运行逐个检测后，认证、区域、风险、模型不存在和明确空结果会出现在这里。";
+      list.appendChild(empty);
+    } else {
+      for (const item of candidates) {
+        const itemEl = document.createElement("label");
+        itemEl.className = "cleanup-item" + (cleanupSelected.has(item.key) ? " selected" : "");
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = cleanupSelected.has(item.key);
+        checkbox.disabled = cleanupRunning;
+        checkbox.setAttribute("aria-label", `确认清理 ${item.providerName} / ${item.modelId}`);
+        checkbox.addEventListener("change", () => {
+          if (checkbox.checked) cleanupSelected.add(item.key);
+          else cleanupSelected.delete(item.key);
+          cleanupError = "";
+          renderCleanupPanels();
+        });
+        const copy = document.createElement("button");
+        copy.type = "button";
+        copy.className = "cleanup-provider";
+        copy.title = "点击复制供应商名称";
+        copy.setAttribute("aria-label", "复制供应商名称 " + item.providerName);
+        copy.textContent = item.providerName;
+        copy.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          copyProviderName(item.providerName);
+        });
+        const model = document.createElement("span");
+        model.className = "cleanup-model";
+        model.textContent = item.modelId;
+        const status = document.createElement("span");
+        status.className = "status-pill bad";
+        status.textContent = STATUS_LABEL[item.status] || item.status;
+        itemEl.append(checkbox, copy, model, status);
+        list.appendChild(itemEl);
+      }
+    }
+    note.textContent = cleanupError || cleanupNotice || (available ? `已选择 ${selected.length} 个模型。仅清理你明确勾选的项目。` : "");
+    note.dataset.state = cleanupError ? "error" : cleanupNotice ? "ok" : "";
+    selectAll.disabled = cleanupRunning || available === 0;
+    clear.disabled = cleanupRunning || selected.length === 0;
+    apply.disabled = cleanupRunning || selected.length === 0;
+    apply.textContent = cleanupRunning ? "清理中…" : `清理已确认模型${selected.length ? `（${selected.length}）` : ""}`;
+    return candidates;
+  }
+
+  function renderCleanupPanels() {
+    const current = cleanupSourceResults(false);
+    const detail = cleanupSourceResults(true);
+    renderCleanupPanel(cleanupPanel, cleanupSummary, cleanupList, cleanupNote, cleanupSelectAll, cleanupClear, cleanupApply, current, cleanupFocus);
+    renderCleanupPanel(detailCleanupPanel, detailCleanupSummary, detailCleanupList, detailCleanupNote, detailCleanupSelectAll, detailCleanupClear, detailCleanupApply, detail, false);
+  }
+
+  async function applyCleanup() {
+    if (cleanupRunning) return;
+    const current = cleanupCandidates(cleanupSourceResults(false));
+    const detail = cleanupCandidates(cleanupSourceResults(true));
+    const all = [...current, ...detail];
+    const selected = all.filter((item, index, list) => cleanupSelected.has(item.key) && list.findIndex((x) => x.key === item.key) === index);
+    if (!selected.length) {
+      cleanupError = "请先勾选至少一个模型";
+      renderCleanupPanels();
+      return;
+    }
+    cleanupRunning = true;
+    cleanupError = "";
+    cleanupNotice = "正在保存模型清理结果…";
+    renderCleanupPanels();
+    try {
+      const res = await fetch("api/models/remove", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ confirmed: true, items: selected.map(({ providerId, modelId }) => ({ providerId, modelId })) }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.message || body.error || "HTTP " + res.status);
+      const removed = Array.isArray(body.removed) ? body.removed : selected;
+      for (const item of removed) {
+        if (item?.providerId && item?.modelId) cleanupRemoved.add(cleanupKey(item.providerId, item.modelId));
+      }
+      for (const item of selected) cleanupSelected.delete(item.key);
+      cleanupNotice = body.message || `已清理 ${removed.length} 个模型`;
+      if (body.backup) cleanupNotice += "；已保留配置备份";
+      try {
+        const fresh = await fetchProviders();
+        applyProviders(fresh.providers, fresh);
+        loadModelCatalog();
+      } catch {
+        cleanupNotice += "；供应商列表刷新失败，请手动刷新";
+      }
+    } catch (e) {
+      cleanupError = "清理失败：" + errText(e);
+      cleanupNotice = "";
+    } finally {
+      cleanupRunning = false;
+      renderPicker();
+      renderCleanupPanels();
+    }
+  }
+
+  function selectCleanupCandidates() {
+    for (const item of [...cleanupCandidates(cleanupSourceResults(false)), ...cleanupCandidates(cleanupSourceResults(true))]) cleanupSelected.add(item.key);
+    cleanupError = "";
+    renderCleanupPanels();
+  }
+
+  function clearCleanupSelection() {
+    cleanupSelected.clear();
+    cleanupError = "";
+    renderCleanupPanels();
+  }
+
+  function focusWorkspace(workspace) {
+    const buttons = [navProviders, navBatch, navReview, navCleanup];
+    for (const button of buttons) button?.classList.toggle("active", button?.dataset.workspace === workspace);
+    if (workspace === "providers") {
+      picker.hidden = false;
+      cleanupFocus = false;
+      cleanupPanel.hidden = true;
+      switchTab("run");
+    } else if (workspace === "batch") {
+      picker.hidden = false;
+      cleanupFocus = false;
+      cleanupPanel.hidden = true;
+      switchTab("run");
+      picker.scrollIntoView({ block: "start", behavior: "smooth" });
+    } else if (workspace === "review") {
+      picker.hidden = true;
+      cleanupFocus = false;
+      cleanupPanel.hidden = true;
+      switchTab(detailRecord ? "history" : "run");
+    } else if (workspace === "cleanup") {
+      picker.hidden = true;
+      cleanupFocus = true;
+      switchTab("run");
+      renderCleanupPanels();
+      cleanupPanel.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+  }
+
+  function bindWorkspaceControls() {
+    navProviders?.addEventListener("click", () => focusWorkspace("providers"));
+    navBatch?.addEventListener("click", () => focusWorkspace("batch"));
+    navReview?.addEventListener("click", () => focusWorkspace("review"));
+    navCleanup?.addEventListener("click", () => focusWorkspace("cleanup"));
+    cleanupSelectAll?.addEventListener("click", selectCleanupCandidates);
+    cleanupClear?.addEventListener("click", clearCleanupSelection);
+    cleanupApply?.addEventListener("click", applyCleanup);
+    detailCleanupSelectAll?.addEventListener("click", selectCleanupCandidates);
+    detailCleanupClear?.addEventListener("click", clearCleanupSelection);
+    detailCleanupApply?.addEventListener("click", applyCleanup);
+  }
   function isRunning() {
     return !!(lastJob && lastJob.running);
   }
@@ -877,9 +1145,16 @@
       tdName.className = "name c-name";
       const nameText = r.name || r.id || "";
       const idText = r.id || "";
-      const n = document.createElement("span");
-      n.className = "n";
-      n.title = nameText;
+      const n = document.createElement("button");
+      n.type = "button";
+      n.className = "n provider-copy";
+      n.title = "点击复制供应商名称：" + nameText;
+      n.setAttribute("aria-label", "复制供应商名称 " + nameText);
+      n.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        copyProviderName(nameText);
+      });
       const i = document.createElement("span");
       i.className = "i";
       i.title = idText;
@@ -1020,9 +1295,17 @@
         onProvidersChanged();
       });
 
-      const name = document.createElement("span");
+      const name = document.createElement("button");
+      name.type = "button";
       name.className = "pchip-name";
+      name.title = "点击复制供应商名称";
       name.textContent = p.name || p.id;
+      name.setAttribute("aria-label", "复制供应商名称 " + (p.name || p.id));
+      name.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        copyProviderName(p.name || p.id);
+      });
 
       label.append(box, name);
       if (p.off) {
@@ -1901,6 +2184,7 @@
       empty.textContent = running ? "正在读取供应商与模型列表…" : "还没有检测结果。点击右上角「一键检测」开始。";
       // 没有结果时页脚只留 magpie 版本，方便排查兼容问题（未知时不显示）。
       foot.textContent = running ? "" : versionNote();
+      renderCleanupPanels();
       return;
     }
 
@@ -1927,6 +2211,7 @@
     empty.hidden = true;
     tbl.hidden = false;
     renderRunRows(results, job, running);
+    renderCleanupPanels();
   }
 
   // 空结果提示文案：区分「仅筛选」「仅搜索」「两者叠加」三种上下文。
@@ -2700,6 +2985,7 @@
       dNoResult.hidden = true;
       dEmpty.hidden = false;
       dTbody.replaceChildren();
+      renderCleanupPanels();
       return;
     }
     dEmpty.hidden = true;
@@ -2711,6 +2997,7 @@
       dTbl.hidden = true;
       dNoResult.hidden = false;
       dNoResult.textContent = emptyDetailText(detailFilter !== "all", tokens.length > 0, detailSearch.trim());
+      renderCleanupPanels();
       dTbody.replaceChildren();
       return;
     }
@@ -2721,6 +3008,7 @@
       tokens: tokens,
       allowFallback: Array.isArray(record.modelFilter) && record.modelFilter.length > 0,
     });
+    renderCleanupPanels();
   }
 
   // 详情空结果文案：区分「仅筛选」「仅搜索」「两者叠加」。
@@ -3276,6 +3564,7 @@
   });
 
   // ---- 初始化 ----
+  bindWorkspaceControls();
   (async () => {
     loadModelCatalog();
     // 供应商列表与检测设置并行拉取：设置要等供应商列表就绪后再应用（只应用一次，且不触发保存）。

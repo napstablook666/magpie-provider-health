@@ -40,6 +40,8 @@
 - **模型名自动补全**：手动与自动体检的模型输入框都支持输入片段搜索（如 `6.1` → `gpt-6.1-sol`），带键盘导航与供应商提示。
 - **立即检测按钮**：手动体检在已选模型提示旁新增「立即检测 · N 个模型」。
 - **排除 API 签到**：仅用于签到的 `api-checkin` 不进入手动检测、模型补全目录和自动体检范围。
+- **状态回顾与失效清理**：当前结果和历史详情都沉淀逐模型状态；认证、区域、风险、模型不存在、明确空结果等确定性失效会进入复核队列，可多选后一次性清理，并在写盘前保留可回滚备份。限流、额度、网络、超时、上游故障和中断保持人工判断，不会被批量删除。
+- **清晰工作区与复制**：供应商 / 模型 / 批量检测 / 结果复核 / 失效清理通过工作区导航分开；供应商名称可点击复制，复制失败会在页面内提示，不阻塞检测。
 
 ## 界面预览
 
@@ -345,6 +347,8 @@ magpie plugin options github:napstablook666/magpie-provider-health '{"port":3498
 | `GET` | `/api/history` | `{ items: [...] }`，记录摘要（不含 `results` / `attempts`），新记录在前 |
 | `GET` | `/api/history/:id` | `{ record: {...} }`，含 `results`；不存在返回 `404` |
 | `POST` | `/api/history/delete` | 批量删除，请求体 `{ "ids": ["…"] }`，返回 `{ deleted: N, ids: [...] }` |
+| `POST` | `/api/models/remove` | 批量清理已确认失效的模型，请求体 `{ "confirmed": true, "items": [{ "providerId": "…", "modelId": "…" }] }`；只从 `providers.json` 的勾选列表移除匹配项，写盘前生成 `providers-models-remove-*.json` 备份；检测或补测运行中返回 `409 busy` |
+| `POST` | `/api/provider/remove` | 移除或隐藏供应商；仅在补测确认全部模型不可用且无未知结果时由页面提供操作，写盘前生成可回滚备份 |
 | `DELETE` | `/api/history/:id` | `{ deleted: true }`；不存在返回 `404` |
 | `DELETE` | `/api/history` | `{ cleared: true, removed: N }` |
 
@@ -566,7 +570,7 @@ magpie-provider-health/
 
 ### 测试覆盖
 
-共 8 个测试文件、169 个用例，全部通过 `node --test` 运行（另有一次真实浏览器冒烟验证，覆盖页面渲染与交互）：
+共 8 个测试文件、171 个用例，全部通过 `node --test` 运行（另有一次真实浏览器冒烟验证，覆盖页面渲染与交互）：
 
 - **单元测试**（`test/plugin.test.mjs`）：HTTP 状态码与报错文案到各状态的映射；模型选型优先级。
 - **端到端测试**（`test/plugin.test.mjs`）：本地模拟网关，覆盖全部状态分类与结果顺序。

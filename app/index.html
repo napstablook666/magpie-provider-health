@@ -37,6 +37,14 @@
       <button id="run" class="run" type="button">一键检测</button>
     </header>
 
+
+    <nav class="workspace-nav" id="workspace-nav" aria-label="工作台">
+      <button id="nav-providers" class="workspace-link active" type="button" data-workspace="providers">供应商与模型</button>
+      <button id="nav-batch" class="workspace-link" type="button" data-workspace="batch">批量检测</button>
+      <button id="nav-review" class="workspace-link" type="button" data-workspace="review">结果回顾</button>
+      <button id="nav-cleanup" class="workspace-link" type="button" data-workspace="cleanup">失效清理</button>
+      <span id="copy-status" class="copy-status" role="status" aria-live="polite"></span>
+    </nav>
     <section class="card picker" id="picker" aria-label="检测范围">
       <div class="picker-head">
         <div class="picker-title">
@@ -153,6 +161,22 @@
         <button id="run-search-clear" class="search-clear" type="button" aria-label="清空搜索" title="清空搜索" hidden>×</button>
       </div>
 
+
+      <section class="cleanup-panel" id="cleanup-panel" aria-label="失效模型复核" hidden>
+        <div class="cleanup-head">
+          <div>
+            <h3 class="cleanup-title">失效模型复核</h3>
+            <p class="cleanup-summary" id="cleanup-summary">运行逐个检测后，这里会列出可确认清理的模型。</p>
+          </div>
+          <div class="cleanup-actions">
+            <button id="cleanup-select-all" class="link-btn" type="button">全选确认</button>
+            <button id="cleanup-clear" class="link-btn" type="button">清空选择</button>
+            <button id="cleanup-apply" class="mini danger" type="button" disabled>清理已确认模型</button>
+          </div>
+        </div>
+        <div class="cleanup-list" id="cleanup-list"></div>
+        <p class="cleanup-note" id="cleanup-note" role="status" aria-live="polite"></p>
+      </section>
       <div class="progress" id="progress" hidden>
         <div class="bar"><i id="bar-fill"></i></div>
         <span id="progress-text">检测中…</span>
@@ -254,6 +278,22 @@
           <input id="detail-search" class="search-input" type="search" placeholder="搜索供应商或模型（支持模糊匹配）" aria-label="搜索供应商或模型" autocomplete="off" spellcheck="false">
           <button id="detail-search-clear" class="search-clear" type="button" aria-label="清空搜索" title="清空搜索" hidden>×</button>
         </div>
+
+        <section class="cleanup-panel detail-cleanup-panel" id="detail-cleanup-panel" aria-label="历史记录失效模型复核" hidden>
+          <div class="cleanup-head">
+            <div>
+              <h3 class="cleanup-title">从历史结果复核失效模型</h3>
+              <p class="cleanup-summary" id="detail-cleanup-summary">这条记录里没有可确认清理的模型。</p>
+            </div>
+            <div class="cleanup-actions">
+              <button id="detail-cleanup-select-all" class="link-btn" type="button">全选确认</button>
+              <button id="detail-cleanup-clear" class="link-btn" type="button">清空选择</button>
+              <button id="detail-cleanup-apply" class="mini danger" type="button" disabled>清理已确认模型</button>
+            </div>
+          </div>
+          <div class="cleanup-list" id="detail-cleanup-list"></div>
+          <p class="cleanup-note" id="detail-cleanup-note" role="status" aria-live="polite"></p>
+        </section>
         <p class="banner" id="d-banner" hidden></p>
         <section class="card">
           <table class="result-tbl" id="d-tbl" hidden>
