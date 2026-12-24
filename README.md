@@ -4,7 +4,7 @@
 
 **为 [magpie](https://github.com/yetone/magpie) 打造的供应商可用性体检插件**
 
-逐个向已启用的供应商发最小请求——默认把你勾选的模型逐个测一遍，立刻知道**此刻哪些真的能用**。
+逐个向已启用的供应商发最小请求——默认只测每个供应商的代表模型；需要逐个确认时再切换到批量检测，立刻知道**此刻哪些真的能用**。
 
 [简体中文](README.md) · [English](README.en.md)
 
@@ -63,7 +63,7 @@
 
 | 能力 | 说明 |
 |---|---|
-| 逐个检测所选模型（默认） | 遍历每个供应商在网关 `/v1/models` 里对 Agent 可见的模型并逐个探测；**未勾选的模型不会出现在这份列表里，因此不会被检测** |
+| 逐个检测所选模型 | 遍历每个供应商在网关 `/v1/models` 里对 Agent 可见的模型并逐个探测；**未勾选的模型不会出现在这份列表里，因此不会被检测** |
 | 快速模式 | 每个供应商只测 1 个最便宜的代表模型（聊天优先，其次向量），几十秒扫完所有供应商 |
 | 多协议回退 | `chat → responses → messages → gemini` 依次尝试，向量模型只走 `embeddings`；**只在「协议 / 模型不匹配」时才换下一种协议**，密钥、额度、限流等供应商级问题立刻停手 |
 | `baseAPI` 协议优先 | 供应商配置的 `baseAPI`（`chat` / `responses` / `anthropic` / `gemini`）对应协议被排到回退链最前面，其余按原顺序补齐；别名（`openai` / `openai-compatible` / `claude` / `messages` / `google` / `openai-responses` …）会先归一 |
@@ -78,7 +78,7 @@
 - **自定义供应商**：结果区上方列出所有供应商，勾选任意子集后点「检测所选 (N)」只测这些；提供「全选 / 仅启用 / 清空」快捷操作，默认全选；供应商多时默认折叠成约 2 行，用「展开全部 N 个 / 收起」切换。
 - **自定义模型检测（跨供应商多选）**：折叠面板按当前**模型来源范围**列出模型，带搜索、「全选可见」、「清空」与已选计数；勾上几个就只测这几个，忽略供应商勾选并强制按逐个模型检测。范围分「不限供应商」（全部供应商的网关模型，含未勾选与已停用的供应商）与「启用的供应商」（只列 `off !== true` 的供应商）；生图 / 语音等非文本模型标注「非文本 · 跳过」且不可勾选，向量模型标注「向量」。
 - **已选模型列表**：勾选的模型不再只藏在展开面板里——「自定义模型检测」区块下方常驻一块「已选模型 N · 来自 M 个供应商」列表（`#model-selected` / `#msel-list`），每枚 chip 显示供应商显示名 + 模型名 + 移除按钮 `×`（`data-key` 存完整 `provider/model`），可以单独移除或一键「清空」；超过 10 个时默认折叠成约 2 行，用「展开全部 N 个 / 收起」切换（`#msel-toggle`），数量与来源始终与当前模型来源范围同步（切换范围 / 刷新模型 / 恢复设置后自动剔除失效项）。模型开关 `#model-toggle` 在已选模型时保持「已指定 N 个模型」文案并高亮。
-- **保存检测设置**：页面上的检测范围（供应商勾选、已选模型、模型来源范围、检测粒度、单模型超时）会**自动保存**到本机配置目录的 `provider-health-settings.json`（防抖 400ms 后 `PUT /api/settings`），下次打开页面（或重启 magpie）自动恢复并提示「已恢复上次保存的设置（MM-DD HH:MM）」；底部设置栏（`#settings-bar` / `#settings-status`）显示「正在保存设置… / 设置已保存（HH:MM:SS）/ 保存设置失败：…」，「恢复默认」（`#settings-reset`）一键回到全部供应商 + 逐个检测 + 默认超时 + 清空已选模型。折叠状态、面板展开态、搜索词与标签页切换不属于检测设置，不会被保存。
+- **保存检测设置**：页面上的检测范围（供应商勾选、已选模型、模型来源范围、检测粒度、单模型超时）会**自动保存**到本机配置目录的 `provider-health-settings.json`（防抖 400ms 后 `PUT /api/settings`），下次打开页面（或重启 magpie）自动恢复并提示「已恢复上次保存的设置（MM-DD HH:MM）」；底部设置栏（`#settings-bar` / `#settings-status`）显示「正在保存设置… / 设置已保存（HH:MM:SS）/ 保存设置失败：…」，「恢复默认」（`#settings-reset`）一键回到全部供应商 + 快速代表模型 + 默认超时 + 清空已选模型。折叠状态、面板展开态、搜索词与标签页切换不属于检测设置，不会被保存。
 - **刷新模型**：重新读取一次网关模型列表，把供应商、`modelCount`、可选模型与默认超时刷新到最新（点击「一键检测」前也会自动静默刷新一次）。
 - **单模型超时可调**：粒度那一行的超时下拉可选 10 / 30 / 60 / 90 秒；插件选项 `timeoutMs` 改全局默认（1000–300000 毫秒，默认 30000）。注意这是**单个模型单次协议尝试**的超时，模型类失败触发协议回退时会叠加多次。
 - **页脚显示 magpie 版本**：非运行状态下页脚带上 `magpie <version>`（读自 `gateway.json`，旧版没有该字段时不显示），排查兼容问题时一眼可见。
@@ -126,7 +126,7 @@ flowchart LR
 2. **本地页面服务**：运行在插件宿主内，只绑定 `127.0.0.1:3498`，提供页面与 JSON 接口（`/api/state`、`/api/providers`、`/api/settings`、`/api/check`、`/api/history`、`/api/history/delete`）。
 3. **枚举选型**：读取 `providers.json` 的供应商顺序、启停状态与 `baseAPI`（选了子集时只取选中的那些），再从网关 `/v1/models` 取每个供应商当前对 Agent 可见的模型——也就是你在 magpie 里勾选的那些。**未勾选的模型不会出现在这份列表里，所以不会被检测。**
 4. **确定要测哪些模型（两种粒度 + 指定模型）**：
-   - `mode: "selected"`（**逐个检测所选模型**，页面默认）：遍历该供应商在 `/v1/models` 里的全部模型，逐个按能力分类——聊天模型走聊天协议链；向量模型（`embed` / `embedding` / `bge` / `m3e` / `gte` / `voyage` / `jina-embed` 等，按词边界匹配，不会误伤 `deepseek-*` 这类名字）只走 `embeddings`；生图 / 视频 / 语音等非文本模型跳过不发请求。一个可探测模型都没有 → 记为 `nontext`。
+   - `mode: "selected"`（**逐个检测所选模型**，显式选择）：遍历该供应商在 `/v1/models` 里的全部模型，逐个按能力分类——聊天模型走聊天协议链；向量模型（`embed` / `embedding` / `bge` / `m3e` / `gte` / `voyage` / `jina-embed` 等，按词边界匹配，不会误伤 `deepseek-*` 这类名字）只走 `embeddings`；生图 / 视频 / 语音等非文本模型跳过不发请求。一个可探测模型都没有 → 记为 `nontext`。
    - `mode: "representative"`（**快速模式**）：只挑 1 个最便宜的代表模型（聊天优先，其次向量，都没有 → `nontext`）。
    - **指定模型**（`models: ["provider/model", ...]`）：只探测这些键，范围与顺序以「`providers.json` 的供应商顺序 + 网关 `/v1/models` 的模型顺序」为准（不是请求数组的顺序）；带上 `providerScope`（`"all"` = 不限供应商 / `"enabled"` = 启用的供应商）时忽略请求里的 `providers` 子集，允许集合变成全部供应商或未停用的供应商；命中后 `selected` 收敛为命中模型所属的供应商，`mode` 强制为 `selected`。请求里的键一个都没命中 → `400 invalid_selection`。
 5. **协议探测**：`baseAPI` 为 `chat` / `responses` / `anthropic` / `gemini` 时，对应协议（`anthropic` → `messages`）排到回退链第一位，其余按 `chat → responses → messages → gemini` 原顺序补齐（去重）。每个模型独立走自己的协议链，Messages 会额外带 `anthropic-version: 2023-06-01`，向量模型只发 `POST /v1/embeddings`。**单模型单次协议尝试**的超时取本次的 `timeoutMs`（请求体 → 插件选项 `timeoutMs` → 默认 30000 毫秒）。
@@ -173,7 +173,7 @@ magpie plugin add ./magpie-provider-health
 
 1. 点击侧栏的 **供应商体检**。
 2. （可选）在「检测范围」面板的**供应商范围**里勾选要检测的供应商；默认全选，不动它就是一键全量检测。供应商很多时默认只显示约 2 行，点「展开全部 N 个」可以看全。
-3. 选择**检测粒度**：默认「逐个检测所选模型」（把每个供应商里你勾选的模型逐个测一遍）；想快一点就切到「快速：每供应商 1 个」。
+3. 选择**检测粒度**：默认「快速：每供应商 1 个」（每个供应商只测一个代表模型）；需要逐个确认时切到「逐个检测所选模型」。
 4. （可选）在**自定义模型检测**里挑几个具体模型只测它们（可以跨供应商挑，并用「不限供应商 / 启用的供应商」筛选模型来源）；想按网关最新的模型列表挑，先点一下「刷新模型」。
 5. （可选）在「检测选项」那一行的超时下拉里选单模型超时（10 / 30 / 60 / 90 秒，默认 30 秒）；慢供应商可以调到 60 / 90 秒。
 6. 点击右上角 **一键检测**（选了供应商子集时按钮会变成 **检测所选 (N)**，指定了模型时是 **检测 N 个模型**）。
@@ -187,7 +187,7 @@ magpie plugin add ./magpie-provider-health
 
 | 选项 | 行为 | 适用场景 |
 |---|---|---|
-| **逐个检测所选模型**（默认） | 每个供应商里你勾选的每个可测模型各发一条探测请求 | 想知道「这个中转站是只有便宜的模型能用，还是全部都挂了」 |
+| **逐个检测所选模型** | 每个供应商里你勾选的每个可测模型各发一条探测请求 | 想知道「这个中转站是只有便宜的模型能用，还是全部都挂了」 |
 | **快速：每供应商 1 个** | 每个供应商只测 1 个最便宜的代表模型 | 只想快速摸一遍全局 |
 
 控件下方的提示行会按网关给出的模型数预估请求量，例如「将逐个检测 32 个供应商已勾选的 100 个模型（生图 / 语音等非文本模型会自动跳过）」。这里的 `modelCount` 统计的是网关暴露的**全部**模型，因此这个数字是请求量的**上界**——生图 / 语音等非文本模型实际不会被请求，会被自动跳过。切换粒度只改提示与本次检测的粒度，不影响已勾选的供应商；检测进行中控件会被禁用。
@@ -221,7 +221,7 @@ magpie plugin add ./magpie-provider-health
 
 - **自动保存**：改供应商勾选、模型勾选、模型来源范围、检测粒度或超时后，页面会在 400ms 防抖后自动 `PUT /api/settings`，底部设置栏实时显示「正在保存设置…」「设置已保存（HH:MM:SS）」或「保存设置失败：…」。检测进行中控件被禁用，不会触发保存。
 - **自动恢复**：再次打开页面时，页面会先读 `GET /api/settings`，把上次保存的供应商勾选（与当前列表求交集；设置已过期时回落全选；显式保存的空选保持空选）、已选模型（按当前网关与模型来源范围剔除失效项）、模型来源范围、检测粒度与单模型超时恢复回来；若超时值不在 10 / 30 / 60 / 90 档位里，下拉会补一项「N 秒」并选中。恢复成功时设置栏提示「已恢复上次保存的设置（MM-DD HH:MM）」，读取失败则静默使用默认值。
-- **恢复默认**：点设置栏右侧「恢复默认」，一键回到全部供应商、逐个检测、服务默认超时并清空已选模型，然后立即保存默认设置（状态显示「已恢复默认设置」）。
+- **恢复默认**：点设置栏右侧「恢复默认」，一键回到全部供应商、快速代表模式、服务默认超时并清空已选模型，然后立即保存默认设置（状态显示「已恢复默认设置」）。
 - **已选模型列表**：「自定义模型检测」区块下方常驻「已选模型 N · 来自 M 个供应商」列表（不受模型面板展开 / 收起影响），每枚 chip 显示供应商显示名、模型名与移除按钮，可单独移除或一键「清空」；超过 10 个默认折叠成约 2 行，用「展开全部 N 个 / 收起」切换。运行中所有移除 / 清空按钮禁用。
 
 ### 结果怎么读
@@ -356,7 +356,7 @@ magpie plugin options github:napstablook666/magpie-provider-health '{"port":3498
 
 - 不带请求体、`{}`、或 `providers` 为 `null` / 缺省 → 全量检测；
 - `{ "providers": ["a", "b"] }` → 只检测这些供应商（去重、按 `providers.json` 顺序，未知 id 忽略）；
-- `{ "mode": "selected" }` → **逐个检测所选模型**；`{ "mode": "representative" }` → 每供应商只测 1 个代表模型。**缺省 / `null` 时按 `representative` 处理（与旧版行为一致）**，页面总是显式带上 `mode`（默认 `selected`）；
+- `{ "mode": "selected" }` → **逐个检测所选模型**；`{ "mode": "representative" }` → 每供应商只测 1 个代表模型。**缺省 / `null` 时按 `representative` 处理（与旧版行为一致）**，页面总是显式带上 `mode`（默认 `representative`）；
 - `{ "timeoutMs": 60000 }` → 本次运行的单模型单次协议尝试超时（1000–300000 之间的整数）；缺省 / `null` 用服务默认（插件选项 `timeoutMs`，再退到 30000），非法值返回 `400 { error: "bad_request", message: "timeoutMs 需为 1000–300000 之间的整数（毫秒）" }`；
 - `{ "models": ["mock-ok/chat-mini", "mock-ok/chat-pro"] }` → 只检测这些模型（完整键，与网关 `/v1/models` 的 id 一致）。缺省 / `null` 表示不按模型过滤；非数组或含非字符串 → `400 bad_request`；空数组 → `400 { error: "empty_selection", message: "请至少选择一个模型" }`。键会去重并与网关最新的 `/v1/models` 求交集（带了 `providers` 且没带 `providerScope` 时只保留这些供应商的模型），顺序按 **`providers.json` 的供应商顺序 + 网关模型顺序**（不是请求数组的顺序）；一个都没命中 → `400 { error: "invalid_selection", message: "所选的模型都不存在或不属于所选供应商" }`。命中后 `selected` 收敛为命中模型所属的供应商、`state.modelFilter` 记下命中的键、有效 `mode` 强制为 `selected`。读不到 `/v1/models` 时请求照常 `202` 启动，错误写进 `state.error`；
 - `{ "models": ["p1/m1", "p3/m1"], "providerScope": "all" }` → **模型来源范围**。`providerScope` 只能取 `"all"`（不限供应商）或 `"enabled"`（启用的供应商，即 `providers.json` 里 `off !== true` 的供应商），缺省 / `null` 表示不启用该语义；其他取值（含非字符串）→ `400 { error: "bad_request", message: "providerScope 只能是 all 或 enabled" }`。校验顺序固定为 `mode` → `timeoutMs` → `providerScope` → `providers` → `models`。**只在同时带 `models` 时生效**：`providerScope` 存在时会忽略请求里的 `providers` 子集，允许集合变成全部供应商或未停用的供应商，再与网关 `/v1/models` 求交、去重、按 `providers.json` 顺序 + 网关模型顺序排列；没有命中同样是 `400 invalid_selection`。已停用供应商的模型在 `providerScope: "all"` 下可以被选中，但探测时仍按原规则记为 `skipped`（不发请求）。不按模型过滤时 `providerScope` 被忽略（`state.providerScope` / 记录里为 `null`）；
@@ -381,7 +381,7 @@ magpie plugin options github:napstablook666/magpie-provider-health '{"port":3498
 
 历史记录字段：`{ id, startedAt, finishedAt, gateway, error, scope: "all" | "selected", selected: string[] | null, mode: "selected" | "representative", timeoutMs: number | null, modelFilter: string[] | null, providerScope: "all" | "enabled" | null, total, summary: { ok, partial, bad, idle }, results[] }`；`GET /api/history` 的摘要不含 `results`、`attempts` 与 `models` 明细（`timeoutMs` / `modelFilter` / `providerScope` 在摘要里保留）。`timeoutMs` 是那次运行实际使用的单模型超时；`modelFilter` 是那次实际检测的模型键（未指定模型时为 `null`）；`providerScope` 是那次自定义模型检测的模型来源范围（`all` = 不限供应商、`enabled` = 启用的供应商；未按模型过滤或旧记录为 `null`）。`summary` 与页面汇总口径一致：`ok` 为可用；`partial` 为部分可用；`bad` 为 `auth / quota / rate / region / risk / model / upstream / bad / timeout / network / empty / interrupted`；`idle` 为 `skipped / nomodel / nontext`。`total` 恒等于 `results.length`。旧版本写下的记录（没有 `mode`、`timeoutMs`、`modelFilter`、`providerScope`、`models[]`、`okModels`、`totalModels`）仍能正常读取：`mode` 补 `representative`，`timeoutMs` / `modelFilter` / `providerScope` 补 `null`，`models` 补 `[]`，`okModels` 按 `status === "ok" ? 1 : 0` 补，`totalModels` 补 `0`，其余字段原样保留。
 
-**检测设置 `provider-health-settings.json`**：与历史文件同目录（`~/.config/magpie/provider-health-settings.json`），格式 `{ version: 1, settings: { providers, models, modelScope, mode, timeoutMs }, updatedAt }`。`PUT /api/settings` 是整体替换：缺省字段取默认值（`providers: null`、`models: []`、`modelScope: "all"`、`mode: "selected"`、`timeoutMs: null`）；`providers` 只能是 `null` 或字符串数组（去重、单条 ≤200 字符、最多 1000 条），`models` 必须是字符串数组（单条 ≤400 字符、最多 2000 条），`modelScope` 只能 `all` / `enabled`，`mode` 只能 `selected` / `representative`，`timeoutMs` 只能 `null` 或 1000–300000 的整数，非法值一律 `400 { error: "bad_request" }`（不静默纠正）。写盘走 `*.tmp` + rename 原子写，写盘失败返回 `500 { error: "save_failed" }` 且内存里的设置保持不变。读取时文件缺失 / 损坏 / 字段非法按默认值逐字段回落。
+**检测设置 `provider-health-settings.json`**：与历史文件同目录（`~/.config/magpie/provider-health-settings.json`），格式 `{ version: 1, settings: { providers, models, modelScope, mode, timeoutMs }, updatedAt }`。`PUT /api/settings` 是整体替换：缺省字段取默认值（`providers: null`、`models: []`、`modelScope: "all"`、`mode: "representative"`、`timeoutMs: null`）；`providers` 只能是 `null` 或字符串数组（去重、单条 ≤200 字符、最多 1000 条），`models` 必须是字符串数组（单条 ≤400 字符、最多 2000 条），`modelScope` 只能 `all` / `enabled`，`mode` 只能 `selected` / `representative`，`timeoutMs` 只能 `null` 或 1000–300000 的整数，非法值一律 `400 { error: "bad_request" }`（不静默纠正）。写盘走 `*.tmp` + rename 原子写，写盘失败返回 `500 { error: "save_failed" }` 且内存里的设置保持不变。读取时文件缺失 / 损坏 / 字段非法按默认值逐字段回落。
 
 **进行中快照 `provider-health-current.json`**：与历史文件同目录（`~/.config/magpie/provider-health-current.json`），格式 `{ version: 1, record: { …与历史记录同结构… } }`。检测开始探测前写入一次，之后随模型完成节流更新（最多每 800 毫秒原子写一次，`*.tmp` + rename）；正常结束时先写历史、再删除它。如果检测进行中插件宿主被重启或服务被停止，这份快照会留在磁盘上，下一次启动**在第一次成功绑定端口之后**（端口被占用时待命的新宿主不会抢先收尾）被恢复成一条「已中断」历史记录：快照里仍处于 `pending` 的模型与供应商改成 `interrupted`（`已中断`），多模型供应商重新汇总，`finishedAt` 取恢复时刻，`error` 设为 `检测在完成前被中断（插件宿主重启或服务停止），以下为中断前已得到的结果`，`id` 沿用快照里的 id（因此不会与同一轮检测产生两条记录）；恢复成功后删除快照，损坏 / 结构不对 / 没有任何结果的快照直接删除、不抛错。快照内容与历史记录同类的摘要信息，不含密钥与请求正文。
 
@@ -454,7 +454,7 @@ magpie plugin options github:napstablook666/magpie-provider-health '{"port":3498
 <details>
 <summary><b>逐个检测和快速模式怎么选？</b></summary>
 
-「逐个检测所选模型」是默认粒度：把每个供应商里你勾选的模型逐个测一遍，好处是能立刻看出「这个中转站是只有便宜的模型能用，还是全部都挂了」，也能发现某个模型被单独下架 / 限流；代价是请求数 ≈ 勾选的模型总数，供应商多、模型多时要跑久一点。想快速摸一遍全局就切到「快速：每供应商 1 个」，每个供应商只挑一个最便宜的代表模型，几十秒扫完。两种粒度随时可以切换，切换不影响已勾选的供应商；检测范围面板的提示行会告诉你这次大概要发多少条请求。
+「逐个检测所选模型」是显式批量粒度：把每个供应商里你勾选的模型逐个测一遍，好处是能立刻看出「这个中转站是只有便宜的模型能用，还是全部都挂了」，也能发现某个模型被单独下架 / 限流；代价是请求数 ≈ 勾选的模型总数，供应商多、模型多时要跑久一点。想快速摸一遍全局就切到「快速：每供应商 1 个」，每个供应商只挑一个最便宜的代表模型，几十秒扫完。两种粒度随时可以切换，切换不影响已勾选的供应商；检测范围面板的提示行会告诉你这次大概要发多少条请求。
 
 </details>
 

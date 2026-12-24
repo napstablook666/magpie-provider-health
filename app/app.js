@@ -397,8 +397,8 @@
   let knownIds = new Set(); // 上一次已知的供应商 id（用于刷新时保留选中项）
   let selectedIds = new Set();
   let providerError = "";
-  // 检测粒度：页面默认「逐个检测所选模型」；快速模式只测 1 个代表模型。
-  let checkMode = "selected";
+  // 检测粒度：页面默认「快速：每供应商 1 个代表模型」；选择模型或手动切换后才使用逐个检测。
+  let checkMode = "representative";
   // 服务端默认超时（/api/providers 的 defaultTimeoutMs）与是否已被用户手动改过
   let defaultTimeoutMs = 30000;
   let timeoutTouched = false;
@@ -663,7 +663,13 @@
 
   function focusWorkspace(workspace) {
     const buttons = [navProviders, navBatch, navReview, navCleanup];
-    for (const button of buttons) button?.classList.toggle("active", button?.dataset.workspace === workspace);
+    for (const button of buttons) {
+      if (!button) continue;
+      const active = button.dataset.workspace === workspace;
+      button.classList.toggle("active", active);
+      if (active) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    }
     if (workspace === "providers") {
       picker.hidden = false;
       cleanupFocus = false;
@@ -835,7 +841,7 @@
   // 已知 id 直接设为当前全部供应商，applyProviders 的「新供应商默认选中」逻辑就不会把未保存的供应商加进来。
   function restoreSettingsBeforeProviders(saved, list) {
     modelScope = saved.modelScope === "enabled" ? "enabled" : "all";
-    checkMode = saved.mode === "representative" ? "representative" : "selected";
+    checkMode = saved.mode === "selected" ? "selected" : "representative";
     const savedTimeout = parseSavedTimeout(saved.timeoutMs);
     if (savedTimeout != null) {
       timeoutTouched = true;
@@ -3466,7 +3472,7 @@
     knownIds = new Set(providers.map((p) => p.id));
     selectedModels = new Set();
     modelScope = "all";
-    checkMode = "selected";
+    checkMode = "representative";
     timeoutTouched = false;
     mselExpanded = false;
     syncTimeoutOptions();

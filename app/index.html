@@ -3,6 +3,19 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" id="theme-color-scheme" content="dark">
+  <meta name="darkreader-lock">
+  <script>
+    (() => {
+      const theme = new URLSearchParams(location.search).get("theme");
+      const scheme = document.getElementById("theme-color-scheme");
+      if (theme === "light" || theme === "dark") {
+        if (scheme) scheme.content = theme;
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.style.colorScheme = theme === "light" ? "light only" : "dark";
+      }
+    })();
+  </script>
   <title>供应商体检</title>
   <!-- 空 favicon：避免浏览器请求 /favicon.ico 产生 404 噪音 -->
   <link rel="icon" href="data:,">
@@ -31,7 +44,7 @@
         </span>
         <div class="brand-text">
           <h1 id="title">供应商体检</h1>
-          <p class="sub" id="sub">逐个检测供应商里你勾选的模型：自动选协议、逐模型探测，告诉你哪些现在真的可用。</p>
+          <p class="sub" id="sub">快速检查每个供应商的代表模型；需要逐个确认时再切换到批量检测。</p>
         </div>
       </div>
       <button id="run" class="run" type="button">一键检测</button>
@@ -39,7 +52,7 @@
 
 
     <nav class="workspace-nav" id="workspace-nav" aria-label="工作台">
-      <button id="nav-providers" class="workspace-link active" type="button" data-workspace="providers">供应商与模型</button>
+      <button id="nav-providers" class="workspace-link active" type="button" data-workspace="providers" aria-current="page">供应商与模型</button>
       <button id="nav-batch" class="workspace-link" type="button" data-workspace="batch">批量检测</button>
       <button id="nav-review" class="workspace-link" type="button" data-workspace="review">结果回顾</button>
       <button id="nav-cleanup" class="workspace-link" type="button" data-workspace="cleanup">失效清理</button>
@@ -104,8 +117,8 @@
       <div class="modebar">
         <span class="modebar-label">检测粒度</span>
         <div class="segmented" id="mode-group" role="group" aria-label="检测粒度">
-          <button id="mode-selected" class="seg active" type="button" aria-pressed="true" title="逐个检测每个供应商里已勾选（对 Agent 可见）的模型">逐个检测所选模型</button>
-          <button id="mode-rep" class="seg" type="button" aria-pressed="false" title="每个供应商只测 1 个最便宜的代表模型，快且省">快速：每供应商 1 个</button>
+          <button id="mode-selected" class="seg" type="button" aria-pressed="false" title="选择后逐个检测每个供应商里已勾选（对 Agent 可见）的模型">逐个检测所选模型</button>
+          <button id="mode-rep" class="seg active" type="button" aria-pressed="true" title="每个供应商只测 1 个最便宜的代表模型，快且省（默认）">快速：每供应商 1 个</button>
         </div>
         <label class="timeout" title="单个模型单次协议尝试的超时；模型类失败触发协议回退时可能多次叠加">
           <span class="modebar-label">单模型超时</span>
@@ -124,7 +137,7 @@
       <p class="picker-hint" id="picker-hint" hidden></p>
       <div class="settings-bar" id="settings-bar">
         <span class="settings-status" id="settings-status" role="status" aria-live="polite">检测设置会自动保存</span>
-        <button id="settings-reset" class="settings-reset" type="button" title="恢复默认检测设置（全部供应商、逐个检测、默认超时、清空已选模型）">恢复默认</button>
+        <button id="settings-reset" class="settings-reset" type="button" title="恢复默认检测设置（全部供应商、快速代表模型、默认超时、清空已选模型）">恢复默认</button>
       </div>
     </section>
 

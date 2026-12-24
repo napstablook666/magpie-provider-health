@@ -1479,12 +1479,12 @@ test("前端静态检查（粒度与 partial）：粒度切换控件、5 张卡�
   const selectedBtn = htmlElement(html, "mode-selected");
   assert.match(selectedBtn, /^<button\b/, "#mode-selected 应是 <button>");
   assert.match(selectedBtn, /type="button"/, "#mode-selected 应为 type=\"button\"");
-  assert.ok(selectedBtn.includes('aria-pressed="true"'), "#mode-selected 初始应激活（aria-pressed=\"true\"）");
+  assert.ok(selectedBtn.includes('aria-pressed="false"'), "#mode-selected 初始应未激活（aria-pressed=\"false\"）");
   assert.ok(selectedBtn.includes("逐个检测所选模型"), "#mode-selected 的文案应为「逐个检测所选模型」");
   const repBtn = htmlElement(html, "mode-rep");
   assert.match(repBtn, /^<button\b/, "#mode-rep 应是 <button>");
   assert.match(repBtn, /type="button"/, "#mode-rep 应为 type=\"button\"");
-  assert.ok(repBtn.includes('aria-pressed="false"'), "#mode-rep 初始应未激活");
+  assert.ok(repBtn.includes('aria-pressed="true"'), "#mode-rep 初始应激活（aria-pressed=\"true\"）");
   assert.ok(repBtn.includes("快速"), "#mode-rep 的文案应提到快速模式");
   // 预估提示行
   const hintTag = /<p[^>]*id="mode-hint"[^>]*>/.exec(html);
@@ -1549,7 +1549,7 @@ test("前端静态检查（粒度与 partial）：粒度切换控件、5 张卡�
   assert.ok(appJs.includes("if (searching && !nameHit && !(modelHits && modelHits.has(i))) continue;"), "模型名命中时只渲染命中的模型子行");
 
   // ---- 粒度：状态、文案、切换、运行中禁用、POST 带 mode ----
-  assert.ok(appJs.includes('let checkMode = "selected"'), "页面默认粒度应为 selected");
+  assert.ok(appJs.includes('let checkMode = "representative"'), "页面默认粒度应为 representative");
   assert.ok(appJs.includes('selected: "逐个检测所选模型"'), "MODE_LABEL 应有 selected 文案");
   assert.ok(appJs.includes('representative: "快速（代表模型）"'), "MODE_LABEL 应有 representative 文案");
   assert.ok(appJs.includes("function modeLabel(mode)"), "应有 modeLabel(mode)");

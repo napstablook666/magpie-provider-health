@@ -94,7 +94,7 @@ test("单元：normalizeSettings 默认值、合法值、缺字段与脏字段�
     providers: null,
     models: [],
     modelScope: "all",
-    mode: "selected",
+    mode: "representative",
     timeoutMs: null,
   });
   // 非对象（null / undefined / 数组 / 字符串 / 数字）一律回落到默认值
@@ -103,7 +103,7 @@ test("单元：normalizeSettings 默认值、合法值、缺字段与脏字段�
       providers: null,
       models: [],
       modelScope: "all",
-      mode: "selected",
+      mode: "representative",
       timeoutMs: null,
     }, `normalizeSettings(${JSON.stringify(raw)}) 应回落到默认值`);
   }
@@ -112,14 +112,14 @@ test("单元：normalizeSettings 默认值、合法值、缺字段与脏字段�
     providers: null,
     models: [],
     modelScope: "all",
-    mode: "selected",
+    mode: "representative",
     timeoutMs: null,
   });
   assert.deepEqual(normalizeSettings({ models: ["p-a/m1"] }), {
     providers: null,
     models: ["p-a/m1"],
     modelScope: "all",
-    mode: "selected",
+    mode: "representative",
     timeoutMs: null,
   });
   // 合法值原样保留（含显式空选 providers: []）
@@ -149,12 +149,12 @@ test("单元：normalizeSettings 默认值、合法值、缺字段与脏字段�
       mode: "fast",
       timeoutMs: 999,
     }),
-    { providers: null, models: [], modelScope: "all", mode: "selected", timeoutMs: null },
+    { providers: null, models: [], modelScope: "all", mode: "representative", timeoutMs: null },
   );
   // 只有合法字段生效，非法字段各自回落
   assert.deepEqual(
     normalizeSettings({ providers: ["p-a"], models: 7, modelScope: "enabled", mode: 1, timeoutMs: 30000 }),
-    { providers: ["p-a"], models: [], modelScope: "enabled", mode: "selected", timeoutMs: 30000 },
+    { providers: ["p-a"], models: [], modelScope: "enabled", mode: "representative", timeoutMs: 30000 },
   );
 });
 
@@ -196,8 +196,9 @@ test("单元：normalizeSettings 去重 / trim / 截断 / 条数上限 / provide
     assert.equal(normalizeSettings({ modelScope: bad }).modelScope, "all", `modelScope=${JSON.stringify(bad)} 应回落为 all`);
   }
   assert.equal(normalizeSettings({ mode: "representative" }).mode, "representative");
-  for (const bad of ["selected", "REPRESENTATIVE", "representative ", "fast", "", 0, null]) {
-    assert.equal(normalizeSettings({ mode: bad }).mode, "selected", `mode=${JSON.stringify(bad)} 应回落为 selected`);
+  assert.equal(normalizeSettings({ mode: "selected" }).mode, "selected");
+  for (const bad of ["REPRESENTATIVE", "representative ", "fast", "", 0, null]) {
+    assert.equal(normalizeSettings({ mode: bad }).mode, "representative", `mode=${JSON.stringify(bad)} 应回落为 representative`);
   }
 });
 
@@ -263,7 +264,7 @@ test("单元：parseSettingsBody 合法全字段、缺省字段取默认、未�
   // 空对象：缺省字段一律取默认值
   assert.deepEqual(parseSettingsBody("{}"), {
     ok: true,
-    settings: { providers: null, models: [], modelScope: "all", mode: "selected", timeoutMs: null },
+    settings: { providers: null, models: [], modelScope: "all", mode: "representative", timeoutMs: null },
   });
 
   // providers: null 与缺省等价；providers: [] 保留空选
@@ -290,7 +291,7 @@ test("单元：parseSettingsBody 合法全字段、缺省字段取默认、未�
     providers: ["p-a"],
     models: [],
     modelScope: "all",
-    mode: "selected",
+    mode: "representative",
     timeoutMs: null,
   });
   assert.equal(JSON.stringify(withExtra).includes("sk-should-not-persist"), false);
@@ -412,7 +413,7 @@ test("store：无文件时返回默认值；save 原子写 {version,settings,upd
     providers: null,
     models: [],
     modelScope: "all",
-    mode: "selected",
+    mode: "representative",
     timeoutMs: null,
     updatedAt: null,
   });
@@ -473,7 +474,7 @@ test("store：无文件时返回默认值；save 原子写 {version,settings,upd
   assert.equal(normalized.models.length, 1);
   assert.equal(normalized.models[0].length, 400);
   assert.equal(normalized.modelScope, "all");
-  assert.equal(normalized.mode, "selected");
+  assert.equal(normalized.mode, "representative");
   assert.equal(normalized.timeoutMs, null);
 });
 
@@ -503,7 +504,7 @@ test("store：兼容 {version,settings,updatedAt} 与直接设置对象；损坏
     providers: [],
     models: ["p-b/m9"],
     modelScope: "all",
-    mode: "selected",
+    mode: "representative",
     timeoutMs: null,
     updatedAt: stamp,
   });
@@ -525,7 +526,7 @@ test("store：兼容 {version,settings,updatedAt} 与直接设置对象；损坏
     providers: null,
     models: [],
     modelScope: "all",
-    mode: "selected",
+    mode: "representative",
     timeoutMs: null,
     updatedAt: null,
   });
@@ -538,7 +539,7 @@ test("store：兼容 {version,settings,updatedAt} 与直接设置对象；损坏
       providers: null,
       models: [],
       modelScope: "all",
-      mode: "selected",
+      mode: "representative",
       timeoutMs: null,
       updatedAt: null,
     }, `文件内容 ${raw} 应回落到默认值`);
@@ -564,7 +565,7 @@ test("store：兼容 {version,settings,updatedAt} 与直接设置对象；损坏
     providers: null,
     models: ["ok/m1"],
     modelScope: "all",
-    mode: "selected",
+    mode: "representative",
     timeoutMs: null,
     updatedAt: stamp,
   });
@@ -602,7 +603,7 @@ test("store：写盘失败时抛错、内存不变且清理 .tmp（目标路径�
     providers: null,
     models: [],
     modelScope: "all",
-    mode: "selected",
+    mode: "representative",
     timeoutMs: null,
     updatedAt: null,
   });
@@ -613,7 +614,7 @@ test("store：写盘失败时抛错、内存不变且清理 .tmp（目标路径�
     providers: null,
     models: [],
     modelScope: "all",
-    mode: "selected",
+    mode: "representative",
     timeoutMs: null,
     updatedAt: null,
   });
@@ -642,7 +643,7 @@ test("store：每实例一份内存（同 configDir 互不覆盖），不同 con
   b.save({ providers: ["p-b"], models: ["p-b/m2"], mode: "representative" });
   assert.deepEqual(a1.get().providers, ["p-a"]);
   assert.deepEqual(b.get().providers, ["p-b"]);
-  assert.equal(a1.get().mode, "selected");
+  assert.equal(a1.get().mode, "representative");
   assert.equal(b.get().mode, "representative");
   assert.equal(existsSync(join(dirA, SETTINGS_FILE)), true);
   assert.equal(existsSync(join(dirB, SETTINGS_FILE)), true);
@@ -666,7 +667,7 @@ test("端到端：初始 GET 返回默认值 + updatedAt:null；PUT 合法设置
     providers: null,
     models: [],
     modelScope: "all",
-    mode: "selected",
+    mode: "representative",
     timeoutMs: null,
     updatedAt: null,
   });
@@ -710,14 +711,14 @@ test("端到端：初始 GET 返回默认值 + updatedAt:null；PUT 合法设置
   assert.equal(put2.status, 200);
   assert.deepEqual(
     { ...put2.body.settings, updatedAt: null },
-    { providers: ["p-a"], models: [], modelScope: "all", mode: "selected", timeoutMs: null, updatedAt: null },
+    { providers: ["p-a"], models: [], modelScope: "all", mode: "representative", timeoutMs: null, updatedAt: null },
   );
   const disk2 = JSON.parse(readFileSync(file, "utf8"));
   assert.deepEqual(disk2.settings, {
     providers: ["p-a"],
     models: [],
     modelScope: "all",
-    mode: "selected",
+    mode: "representative",
     timeoutMs: null,
   });
   assert.notEqual(disk2.updatedAt, stamp, "第二次保存的 updatedAt 应更新");
@@ -821,7 +822,7 @@ test("端到端：PUT 各类非法体 → 400 bad_request；空体 400；超过 
     providers: null,
     models: [],
     modelScope: "all",
-    mode: "selected",
+    mode: "representative",
     timeoutMs: null,
     updatedAt: null,
   });
@@ -970,7 +971,7 @@ test("端到端：多实例不同 configDir 的设置互不干扰", async (t) =>
     providers: null,
     models: [],
     modelScope: "all",
-    mode: "selected",
+    mode: "representative",
     timeoutMs: null,
     updatedAt: null,
   });
@@ -1014,7 +1015,7 @@ test("端到端：写盘失败 → 500 save_failed，内存设置保持不变，
     providers: null,
     models: [],
     modelScope: "all",
-    mode: "selected",
+    mode: "representative",
     timeoutMs: null,
     updatedAt: null,
   });
@@ -1314,7 +1315,7 @@ test("前端静态（app.js 行为）：400ms 防抖保存、PUT 载荷、事件
   assert.match(appJs, /function onModelsChanged\(\) \{[\s\S]{0,400}?scheduleSaveSettings\(\);/);
   assert.match(appJs, /function onProvidersChanged\(\) \{[\s\S]{0,300}?scheduleSaveSettings\(\);/);
 
-  // 恢复默认：全部供应商、清空已选模型、粒度 selected、超时未触碰、范围 all，然后立即保存
+  // 恢复默认：全部供应商、清空已选模型、粒度 representative、超时未触碰、范围 all，然后立即保存
   const resetStart = appJs.indexOf('settingsReset.addEventListener("click", () => {');
   assert.notEqual(resetStart, -1);
   const reset = appJs.slice(resetStart, resetStart + 1400);
@@ -1323,7 +1324,7 @@ test("前端静态（app.js 行为）：400ms 防抖保存、PUT 载荷、事件
     "knownIds = new Set(providers.map((p) => p.id));",
     "selectedModels = new Set();",
     'modelScope = "all";',
-    'checkMode = "selected";',
+    'checkMode = "representative";',
     "timeoutTouched = false;",
     "mselExpanded = false;",
     "syncTimeoutOptions();",
@@ -1339,7 +1340,7 @@ test("前端静态（app.js 行为）：400ms 防抖保存、PUT 载荷、事件
   assert.notEqual(restoreStart, -1);
   const restore = appJs.slice(restoreStart, restoreStart + 2200);
   assert.match(restore, /modelScope = saved\.modelScope === "enabled" \? "enabled" : "all";/);
-  assert.match(restore, /checkMode = saved\.mode === "representative" \? "representative" : "selected";/);
+  assert.match(restore, /checkMode = saved\.mode === "selected" \? "selected" : "representative";/);
   assert.match(restore, /const savedTimeout = parseSavedTimeout\(saved\.timeoutMs\);/);
   assert.match(restore, /timeoutTouched = true;\s*syncTimeoutOptions\(savedTimeout\);/);
   assert.match(restore, /timeoutTouched = false;\s*syncTimeoutOptions\(\);/);

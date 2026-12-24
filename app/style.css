@@ -57,8 +57,10 @@
   --fg: #e9edf4;
   --muted: #8b94a7;
   --accent: #5b8cff;
+  --accent-strong: #8eafff;
   --accent-2: #8b6bff;
   --on-accent: #ffffff;
+  --shadow-sm: var(--shadow-1);
   --ok: #2fbf71;
   --bad: #f0564a;
   --warn: #e8a33d;
@@ -78,8 +80,10 @@ html[data-theme="light"] {
   --fg: #182033;
   --muted: #64708a;
   --accent: #3567e8;
+  --accent-strong: #244fc4;
   --accent-2: #6b4ff0;
   --on-accent: #ffffff;
+  --shadow-sm: var(--shadow-1);
   --ok: #1e9e57;
   --bad: #d43c30;
   --warn: #b9741a;
@@ -88,7 +92,12 @@ html[data-theme="light"] {
   --shadow-1: 0 1px 2px rgba(16, 24, 40, .06), 0 1px 3px rgba(16, 24, 40, .05);
   --shadow-2: 0 14px 34px rgba(16, 24, 40, .12);
   --shadow-inset: inset 0 1px 0 rgba(255, 255, 255, .7);
-  color-scheme: light;
+  color-scheme: light only !important;
+}
+
+html[data-theme="light"] body {
+  background-color: var(--bg) !important;
+  color: var(--fg);
 }
 
 * { box-sizing: border-box; }
@@ -135,10 +144,19 @@ body {
 
 /* 页面主容器（注意：.detail-meta b.wrap 也带 wrap 类，所以这里用 main.wrap 精确限定） */
 main.wrap {
+  display: grid;
+  grid-template-columns: minmax(188px, 220px) minmax(0, 1fr);
+  column-gap: var(--sp-6);
+  align-items: start;
   max-width: 1160px;
   margin: 0 auto;
   padding: var(--sp-7) var(--sp-6) 52px;
 }
+main.wrap > .top { grid-column: 1 / -1; }
+main.wrap > .workspace-nav { grid-column: 1; grid-row: 2; }
+main.wrap > .picker,
+main.wrap > .tabs,
+main.wrap > .panel { grid-column: 2; min-width: 0; }
 
 /* ---- 顶部 ---- */
 .top {
@@ -1516,7 +1534,11 @@ mark.hit {
 
 /* ---- 窄屏 ---- */
 @media (max-width: 720px) {
-  main.wrap { padding: var(--sp-5) var(--sp-3) 32px; }
+  main.wrap {
+    grid-template-columns: minmax(148px, 168px) minmax(0, 1fr);
+    column-gap: var(--sp-3);
+    padding: var(--sp-5) var(--sp-3) 32px;
+  }
   .top { flex-direction: column; align-items: flex-start; gap: var(--sp-3); }
   .run { width: 100%; }
   .picker { padding: var(--sp-3) var(--sp-3) var(--sp-4); }
@@ -1571,7 +1593,23 @@ mark.hit {
 
 /* 超窄屏（约 420px 及以下）：按钮可换行，卡片与工具行都不横向溢出 */
 @media (max-width: 420px) {
-  main.wrap { padding: var(--sp-4) var(--sp-2) 26px; }
+  main.wrap {
+    grid-template-columns: 1fr;
+    padding: var(--sp-4) var(--sp-2) 26px;
+  }
+  main.wrap > .workspace-nav,
+  main.wrap > .picker,
+  main.wrap > .tabs,
+  main.wrap > .panel { grid-column: 1; }
+  .workspace-nav {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .workspace-link { width: auto; flex: 1 1 calc(50% - var(--sp-1)); }
+  .copy-status { flex: 1 0 100%; margin: 0; }
   .picker-head { gap: var(--sp-2); }
   .picker-actions, .picker-quick, .model-actions, .history-actions { flex-wrap: wrap; }
   .picker-actions .mini, .picker-quick .mini, .model-actions .mini { flex: 0 1 auto; }
@@ -1660,39 +1698,58 @@ td.detail.has-fallback { white-space: normal; overflow: visible; }
 
 
 /* 指挥台工作区：导航只改变视图焦点，不改变检测状态或已保存选择。 */
+/* 指挥台工作区：常驻左侧导航，右侧是供应商、批量检测与回顾内容区。 */
 .workspace-nav {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: stretch;
   gap: var(--sp-1);
-  margin: 0 auto var(--sp-4);
-  padding: var(--sp-1);
-  max-width: 100%;
+  position: sticky;
+  top: var(--sp-4);
+  margin: 0;
+  padding: var(--sp-2);
+  width: 100%;
   border: 1px solid var(--line);
-  border-radius: var(--r-pill);
+  border-radius: var(--r-lg);
   background: var(--panel);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-1);
 }
 .workspace-link {
-  min-height: 34px;
-  padding: 6px var(--sp-3);
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 42px;
+  padding: 9px var(--sp-3);
   border: 1px solid transparent;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--muted);
   font: inherit;
   font-size: var(--fs-sm);
   font-weight: 650;
+  text-align: left;
   cursor: pointer;
   transition: background var(--t-fast), color var(--t-fast), border-color var(--t-fast), transform var(--t-fast);
 }
 .workspace-link:hover { color: var(--fg); background: var(--panel-2); }
 .workspace-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.workspace-link.active { color: var(--accent-strong); border-color: color-mix(in srgb, var(--accent) 38%, var(--line)); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+.workspace-link.active {
+  color: var(--accent-strong);
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--line));
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  box-shadow: inset 3px 0 0 var(--accent);
+}
 .workspace-link:disabled { opacity: .55; cursor: default; }
-.copy-status { min-height: 20px; margin-left: auto; padding: 3px var(--sp-2); color: var(--muted); font-size: var(--fs-xs); }
+.copy-status {
+  min-height: 30px;
+  margin: var(--sp-2) var(--sp-1) 0;
+  padding: var(--sp-2) var(--sp-1) 0;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
 .copy-status[data-state="ok"] { color: var(--ok); }
 .copy-status[data-state="error"] { color: var(--bad); }
-
 /* 供应商名称是可操作的复制按钮，但视觉上仍保持表格 / chip 的文字层级。 */
 .pchip-name,
 .provider-copy,
@@ -1741,11 +1798,16 @@ td.detail.has-fallback { white-space: normal; overflow: visible; }
 .copy-fallback-input { position: fixed; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 
 @media (max-width: 680px) {
-  .workspace-nav { align-items: stretch; flex-wrap: wrap; border-radius: var(--r-md); }
-  .workspace-link { flex: 1 1 calc(50% - var(--sp-1)); }
-  .copy-status { flex: 1 0 100%; margin-left: 0; padding-left: var(--sp-2); }
+  .workspace-nav { top: var(--sp-2); }
+  .copy-status { min-height: 28px; }
   .cleanup-head { flex-direction: column; }
   .cleanup-actions { justify-content: flex-start; }
   .cleanup-item { grid-template-columns: auto minmax(0, 1fr) auto; }
   .cleanup-model { grid-column: 2 / -1; }
+}
+
+@media (max-width: 420px) {
+  .workspace-nav { flex-direction: row; flex-wrap: wrap; }
+  .workspace-link { width: auto; flex: 1 1 calc(50% - var(--sp-1)); }
+  .copy-status { flex: 1 0 100%; margin: 0; }
 }
