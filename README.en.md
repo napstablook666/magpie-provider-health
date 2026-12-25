@@ -38,6 +38,7 @@ This repository is an enhanced fork of [Qiqi-Cici/magpie-provider-health](https:
 - **Auto health tab**: refreshes every provider's model catalogue, checks all or specified models, and automatically ticks the working ones, with scheduling, cancellation, progress and per-model details. The separate `magpie-provider-auto` plugin is no longer needed.
 - **Tiny streaming probe**: manual and automatic checks share the same streaming probe ("1+1=? 只回答数字，然后说：叮咚鸡", `max_tokens: 64`, 8-second first-output timeout) for Chat / Responses / Anthropic / Gemini; subscription and plugin accounts fall back to `magpie provider test`.
 - **Target-model mode**: enter model IDs or `*` wildcards to filter providers that list them and check only those models; successful models are appended to picks without removing existing selections.
+- **Saving picks**: full runs select passing models by default, with an option to retain previous picks that were skipped or inconclusive. A single-provider recheck selects only passing models without changing your auto settings. A cancelled run, failed refresh or lack of passing models leaves picks intact. The plugin allows up to 180 seconds for `magpie provider set <id> models=…` and verifies the saved list.
 - **Model-name autocomplete**: both model inputs suggest matches for any fragment (for example `6.1` → `gpt-6.1-sol`) with keyboard navigation and provider hints.
 - **Inline run button**: the manual tab adds “立即检测 · N 个模型” next to the selected-model hint.
 - **API check-in excluded**: the sign-in-only `api-checkin` provider is excluded from manual checks, autocomplete and automatic checks.
@@ -569,7 +570,7 @@ magpie-provider-health/
 
 ### Test coverage
 
-Eight test files, 174 cases, all run with `node --test` (plus one real-browser smoke pass over rendering and interaction):
+Eight test files, 176 cases, all run with `node --test` (plus one real-browser smoke pass over rendering and interaction):
 
 - **Unit tests** (`test/plugin.test.mjs`) — mapping HTTP status codes and error messages to statuses; model selection priority.
 - **End-to-end** (`test/plugin.test.mjs`) — local mock gateway covering every status and result ordering.

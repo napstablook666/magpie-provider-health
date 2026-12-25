@@ -207,6 +207,114 @@ test("供应商移除：插件类只隐藏、普通供应商删除并记入 dele
   }
 });
 
+test("模型勾选通过 CLI setter 保存，并读回校验成功、超时落盘与保存失败", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "provider-health-save-picks-"));
+  try {
+    const file = join(dir, "providers.json");
+    writeFileSync(file, JSON.stringify({ providers: [{ id: "p1", models: ["old"] }] }), "utf8");
+    const runner = new Runner({ configDir: dir, options: {}, log: () => {}, nominalPort: null });
+    let picks = ["vendor/model-one", "model two", "model-three"];
+    let writePicks = true;
+    let code = 0;
+    runner._cli = async (args, opts) => {
+      assert.deepEqual(args, ["provider", "set", "p1", `models=${picks.join(",")}`]);
+      assert.equal(opts.timeoutMs, 180000, "真实列表变更会重建路由组，保存需容纳实测约 80 秒的 CLI 执行时间");
+      if (writePicks) writeFileSync(file, JSON.stringify({ providers: [{ id: "p1", models: picks }] }), "utf8");
+      return { code, stdout: "", stderr: "", timedOut: code !== 0, aborted: false, durationMs: 5 };
+    };
+    assert.deepEqual(await runner._savePicks("p1", picks), { ok: true, error: "" });
+    code = 1;
+    assert.deepEqual(await runner._savePicks("p1", picks), { ok: true, error: "" }, "以落盘结果为准，超时但已保存不误报");
+    writePicks = false;
+    writeFileSync(file, JSON.stringify({ providers: [{ id: "p1", models: ["old"] }] }), "utf8");
+    let saved = await runner._savePicks("p1", picks);
+    assert.equal(saved.ok, false);
+    assert.match(saved.error, /超时/);
+    code = 0;
+    saved = await runner._savePicks("p1", picks);
+    assert.equal(saved.ok, false, "退出成功但没有落盘仍判定保存失败");
+    assert.match(saved.error, /保存后校验不一致/);
+    picks = [];
+    writePicks = true;
+    assert.deepEqual(await runner._savePicks("p1", picks), { ok: true, error: "" }, "空选择使用 models=，不能把 none 保存成模型 ID");
+    assert.match((await runner._savePicks("p1", ["x,y"])).error, /逗号/);
+    const ctx = { cancelled: false };
+    const queued = runner._savePicks("p1", ["not-saved"], ctx);
+    ctx.cancelled = true;
+    assert.match((await queued).error, /取消/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("自动体检与并行补测共享模型并发上限，按运行隔离取消、明细与写锁", async (t) => {
+  const configDir = mkdtempSync(join(tmpdir(), "provider-health-pool-"));
+  t.after(() => rmSync(configDir, { recursive: true, force: true }));
+  const providers = { a: { models: ["a1", "a2"] }, b: { models: ["b1", "b2"] } };
+  writeFileSync(join(configDir, "providers.json"), JSON.stringify(providers));
+  writeFileSync(join(configDir, "plugin-providers.json"), JSON.stringify(providers));
+  const runner = new Runner({ configDir, options: { auto: false, concurrency: 2 } });
+  runner.load({ dry: true });
+  const starts = [];
+  let active = 0;
+  let peak = 0;
+  runner._cli = async ([, action, id, model]) => {
+    assert.equal(action, "test");
+    starts.push(`${id}/${model}`);
+    peak = Math.max(peak, ++active);
+    await new Promise((resolve) => setImmediate(resolve));
+    active--;
+    return { code: 0, stdout: `✓ chat 1 ms · ${model}`, stderr: "" };
+  };
+  const started = runner.startRun();
+  assert.equal(started.ok, true);
+  assert.equal(started.runId, runner.getState().run.id);
+  await runner.runPromise;
+  assert.equal(peak, 2);
+  assert.deepEqual(starts.slice(0, 2), ["a/a1", "b/b1"]);
+  const { last } = runner.getState();
+  assert.equal(last.counts.modelsTested, 4);
+  assert.equal(last.counts.modelsOk, 4);
+
+  starts.length = 0;
+  peak = 0;
+  const a = runner.startFallback("a");
+  const doneA = runner.runPromise;
+  const b = runner.startFallback("b");
+  const doneB = runner.runPromise;
+  assert.throws(() => runner.startFallback("a"), /正在补测/);
+  assert.throws(() => runner.startRun(), /运行在进行中/);
+  assert.equal(runner.getActiveFallbackRuns().length, 2);
+  await Promise.all([doneA, doneB]);
+  assert.equal(peak, 2);
+  assert.deepEqual(starts.slice(0, 2), ["a/a1", "b/b1"]);
+  assert.deepEqual(Object.keys(runner.getDetails(a.runId).providers), ["a"]);
+  assert.deepEqual(Object.keys(runner.getDetails(b.runId).providers), ["b"]);
+
+  starts.length = 0;
+  peak = 0;
+  const cancelled = runner.startFallback("a");
+  const doneCancelled = runner.runPromise;
+  const other = runner.startFallback("b");
+  const doneOther = runner.runPromise;
+  runner.cancelFallback(cancelled.runId);
+  await doneCancelled;
+  assert.ok(existsSync(runner.lockFile));
+  assert.equal(runner.getActiveFallback(other.runId).cancelRequested, false);
+  await doneOther;
+  assert.equal(peak, 2, "单个供应商也可并发检测多个模型");
+  assert.deepEqual(starts, ["b/b1", "b/b2"]);
+  const state = runner.getState();
+  const stopped = state.fallbacks.find((r) => r.runId === cancelled.runId);
+  assert.equal(stopped.status, "cancelled");
+  assert.equal(stopped.counts.modelsUntested, 2);
+  assert.equal(stopped.counts.modelsTested, 0);
+  assert.equal(state.fallbacks.find((r) => r.runId === other.runId).counts.modelsOk, 2);
+  assert.equal(state.last, last);
+  assert.equal(state.history.length, 1);
+  assert.equal(existsSync(runner.lockFile), false);
+});
+
 test("补测全部模型：可用时只更新该供应商勾选，无可用时保留原勾选且不污染定时记录", async () => {
   const dir = mkdtempSync(join(tmpdir(), "provider-health-fallback-"));
   try {
@@ -214,7 +322,7 @@ test("补测全部模型：可用时只更新该供应商勾选，无可用时�
       join(dir, "providers.json"),
       JSON.stringify({
         providers: [
-          { id: "p1", name: "P1", models: ["t-fail"], pickedFrom: ["t-fail", "m-ok", "m-bad"] },
+          { id: "p1", name: "P1", models: ["t-fail", "m-timeout", "m-skip"], pickedFrom: ["t-fail", "m-ok", "m-bad", "m-timeout", "m-skip"] },
           { id: "p3", name: "P3", models: ["dead"], pickedFrom: ["dead", "dead2"] },
           { id: "p2", name: "P2", models: ["other"], pickedFrom: ["other"] },
         ],
@@ -229,17 +337,21 @@ test("补测全部模型：可用时只更新该供应商勾选，无可用时�
         return { code: 0, stdout: "✓ 3 models from mock\n", stderr: "", timedOut: false, aborted: false, durationMs: 5 };
       }
       if (args[1] === "test") {
-        const lines = args.slice(3).map((m) => (m === "m-ok" ? `  ✓ chat       100 ms · ${m}` : `  ✗ chat       ${m} · 400 · model not found`));
+        const lines = args.slice(3).map((m) => {
+          if (m === "m-ok") return `  ✓ chat       100 ms · ${m}`;
+          if (m === "m-timeout") return `  ✗ chat       ${m} · timeout: no output`;
+          if (m === "m-skip") return `  ✗ chat       ${m} · cannot be sent a test request`;
+          return `  ✗ chat       ${m} · 400 · model not found`;
+        });
         return { code: 1, stdout: lines.join("\n"), stderr: "", timedOut: false, aborted: false, durationMs: 5 };
       }
-      if (args[1] === "models") {
+      if (args[1] === "set") {
+        assert.equal(args.length, 4);
+        assert.ok(args[3].startsWith("models="));
         const file = join(dir, "providers.json");
         const doc = JSON.parse(readFileSync(file, "utf8"));
         const p = doc.providers.find((x) => x.id === args[2]);
-        const rest = args.slice(3);
-        if (rest[0] === "none") p.models = [];
-        else if (rest[0] && rest[0].startsWith("+")) p.models.push(...rest.map((x) => x.slice(1)));
-        else p.models = [...rest];
+        p.models = args[3].slice("models=".length).split(",");
         writeFileSync(file, JSON.stringify(doc, null, 2), "utf8");
         return { code: 0, stdout: "", stderr: "", timedOut: false, aborted: false, durationMs: 5 };
       }
@@ -253,20 +365,25 @@ test("补测全部模型：可用时只更新该供应商勾选，无可用时�
       throw new Error("补测超时");
     };
 
+    assert.equal(runner.getState().settings.keepUnknown, false, "自动体检默认只勾选本轮可用模型");
+    runner.updateSettings({ keepUnknown: true });
     const started = runner.startFallback("p1");
     assert.equal(started.ok, true);
-    assert.equal(started.totalModels, 3);
+    assert.equal(started.totalModels, 5);
     await waitIdle();
     let st = runner.getState();
     assert.equal(st.fallbacks.length, 1);
     let record = st.fallbacks[0];
     assert.equal(record.trigger, "fallback");
-    assert.equal(record.counts.modelsTotal, 3);
+    assert.equal(record.counts.modelsTotal, 5);
     assert.equal(record.counts.modelsOk, 1);
     assert.equal(record.counts.modelsFailed, 2);
-    assert.equal(record.counts.modelsUnknown, 0);
+    assert.equal(record.counts.modelsUnknown, 1);
     let summary = record.providers[0];
     assert.equal(summary.changed, true);
+    assert.equal(summary.unknown, 1);
+    assert.equal(summary.skipped, 1);
+    assert.equal(st.settings.keepUnknown, true, "单家补测不改用户保存的自动体检设置");
     assert.deepEqual(summary.newPicks, ["m-ok"]);
     assert.equal(st.history.length, 0, "补测不应写入定时体检历史");
     assert.equal(st.settings.nextRunAt, null, "补测不应改动下次定时运行时间");

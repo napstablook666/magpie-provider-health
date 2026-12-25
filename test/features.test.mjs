@@ -1101,7 +1101,7 @@ test("文档一致性：版本号 0.1.2、CHANGELOG 0.1.2 / 0.1.1 / 0.1.0 三段
     ]) {
       assert.ok(text.includes(f), `${name} 的目录树应列出 ${f}`);
     }
-    const countText = name === "README.md" ? "174 个用例" : "174 cases";
+    const countText = name === "README.md" ? "176 个用例" : "176 cases";
     assert.ok(text.includes(countText), `${name} 应写明「${countText}」`);
   }
   // 两张 SVG 真实存在、纯文本、无脚本 / 外链 / 位图；docs/ 下只有这两张图
