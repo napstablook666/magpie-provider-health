@@ -373,7 +373,7 @@
   </details>
 
   <div class="foot">
-    <div>全量模式检测每个候选模型；指定模型模式只刷新目录并检测命中的指定模型（默认只把通过的指定模型新增进勾选）。检测会真实请求模型，可能消耗供应商额度；开始前会自动备份 <code>providers.json</code>。API Key 供应商走流式小任务探测（1+1 / 叮咚鸡），其余走 Magpie CLI。</div>
+    <div>全量模式检测每个候选模型；指定模型模式只刷新目录并检测命中的指定模型（默认只把通过的指定模型新增进勾选）。检测会真实请求模型，可能消耗供应商额度；开始前会尝试完整备份 <code>providers.json</code>，备份可能含密钥，请勿分享。API Key 供应商走流式小任务探测（1+1 / 叮咚鸡），其余走 Magpie CLI。</div>
     <div id="backupFoot" hidden></div>
   </div>
 </main>

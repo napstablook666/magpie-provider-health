@@ -28,7 +28,7 @@
 - **测什么**：只测你在 magpie 里勾选、对 Agent 可见的模型（也可手动指定模型）。
 - **怎么测**：经本机网关发流式小任务（`max_tokens: 64`，首输出 8 秒超时），自动在 Chat / Responses / Messages / Gemini / Embeddings 之间回退，并优先使用供应商 `baseAPI` 对应的协议。
 - **怎么看**：按供应商汇总（部分模型可用会标为「部分可用」），可展开到每个模型与逐次尝试，附延迟与上游报错摘要。
-- **留在本机**：只监听 `127.0.0.1`，不读取密钥、不发起外部请求；检测记录可随时删除。
+- **本机页面**：只监听 `127.0.0.1`，供应商列表不返回密钥；检测记录可随时删除。
 
 ## Fork 变更（基于 0.1.2）
 
@@ -98,7 +98,7 @@
 - **手动检测**：供应商范围、模型选取、检测模式和超时设置放在同一页。侧栏可直接定位到对应设置，页首显示本次检测范围。亮暗主题随宿主切换，窄屏下检测结果分行展示。
 - **异常恢复**：保存失败可点「重新保存」。本地服务断开时，页面会自动重试读取状态，不会重复提交检测。自动体检有未保存的更改时，先保存并核对范围，再点「立即运行一次」。
 - **零第三方依赖**：只用 Node 内置模块与 `fetch`，不需要 `npm install`。
-- **本地优先**：页面服务只绑定 `127.0.0.1`，校验 `Host` 防 DNS rebinding，跨域只放行沙箱页面的 `Origin: null` 与服务自身来源，不读取 API Key。
+- **本地优先**：页面服务只绑定 `127.0.0.1`，校验 `Host` 防 DNS rebinding，跨域只放行沙箱页面的 `Origin: null` 与服务自身来源，`/api/providers` 不返回密钥字段。
 - **稳定可靠**：并发受限、单次尝试超时、端口占用自动待命接管，宿主重启不报错；页面不使用 `alert` / `confirm` / `prompt`，所有数据通过 `textContent` 渲染。
 
 ## 工作原理
@@ -311,7 +311,7 @@ magpie plugin options github:napstablook666/magpie-provider-health '{"port":3498
 - **已验证版本**：`0.1.4572`。
 - **依赖面**（只有这三处，都在本机）：
   1. **本地页面服务契约**：`magpie.page`（沙箱 iframe 加载 `page/index.html`，`boot.js` 读 `window.magpie.ready` / `options.get()` 后跳转到 `127.0.0.1:<port>`）、插件入口 `index.mjs` 导出的 `server(input, options)`、插件选项 `port` / `timeoutMs`。
-  2. **网关 `/v1/*`**：`GET /v1/models`（列出 Agent 可见模型）与 `POST /v1/chat/completions`、`/v1/responses`、`/v1/messages`、`/v1beta/models/{model}:generateContent`、`/v1/embeddings`（探测请求）。密钥、登录态与协议转换全部由网关完成，本插件不读密钥。
+  2. **网关 `/v1/*`**：`GET /v1/models`（列出 Agent 可见模型）与 `POST /v1/chat/completions`、`/v1/responses`、`/v1/messages`、`/v1beta/models/{model}:generateContent`、`/v1/embeddings`（探测请求）。网关处理鉴权、登录态和协议转换；自动体检和补测也会调用 Magpie CLI。
   3. **配置目录文件**：`providers.json`、`plugin-providers.json`、`gateway.json`（`addr` 与 `version`）、以及本插件自己写的 `provider-health-history.json`、`provider-health-ledger.jsonl`；`MAGPIE_ADDR` 环境变量可覆盖网关地址。
 - **降级行为**（版本差异下不会直接坏掉）：
   - 供应商没配 `baseAPI`（或取值不认识）→ 从 Chat 开始按 `chat → responses → messages → gemini` 回退；`baseAPI` 的别名（`openai` / `openai-compatible` / `claude` / `messages` / `google` / `openai-responses` …）会先归一。
@@ -328,12 +328,13 @@ magpie plugin options github:napstablook666/magpie-provider-health '{"port":3498
 
 - 页面服务只绑定 `127.0.0.1`，不监听局域网或公网；只接受 `Host` 为 `127.0.0.1` / `localhost` 的请求，防止 DNS rebinding。
 - 跨域只放行 magpie 沙箱页面的不透明来源（`Origin: null`）与服务自身来源，其他网站来源一律不放行（允许的方法为 `GET` / `POST` / `PUT` / `DELETE` / `OPTIONS`）。
-- 不读取 `providers.json` 中的密钥，只取 `id`、`name`、`off` 三个字段，外加服务端内部用来决定协议优先级的 `baseAPI`（不会出现在 `/api/providers` 的响应里）；所有真实请求由本机 magpie 网关完成，密钥不经过本插件。
+- **页面与本地配置**：`/api/providers` 不返回密钥字段或 `baseAPI`。插件在本机读取 `providers.json`；自动体检和补测会检查 `key` / `keys` 是否有值，并结合协议地址判断能否走网关流式探测。
+- **完整备份可能含密钥和账号凭据**。配置目录下的 `provider-health-backups/` 保存启停、移除和清理勾选前的备份；`provider-auto-backups/` 保存自动体检和补测开始时的备份。两处都直接复制 `providers.json`，不脱敏。请像保护原文件一样限制目录访问权限，不要提交到仓库、上传工单或随日志分享。删除检测记录不会删除这些备份。
 - 检测记录写在 magpie 配置目录下的 `provider-health-history.json`（最多 50 条），只包含检测粒度、单模型超时、指定模型的键、模型来源范围、供应商 id / 名称、状态、测试模型与模型明细（模型名 / 状态 / 命中的协议 / 延迟 / 报错摘要）、逐次尝试轨迹（协议 / 状态 / HTTP 码 / 延迟 / 报错摘要），**不含 API Key，也不含请求 / 响应正文**；文件只留在本机，可在页面里删除单条、勾选批量删除或一键清空。`provider-health-ledger.jsonl` 仅追加探测尝试与运行汇总（含状态、协议、耗时、首字延迟、错误摘要），同样不含密钥与正文。
 - 检测设置保存在同目录的 `provider-health-settings.json`，只包含供应商 id、已选模型键（`provider/model`）、模型来源范围、检测粒度与单模型超时，**不含任何密钥**；文件只留在本机。
 - 检测进行中会额外写一份 `provider-health-current.json`（同目录，内容与历史记录同类的摘要信息，同样不含密钥与正文），用于宿主重启后把这次检测收尾成「已中断」记录；检测正常结束时会立即删除它，恢复成功或快照损坏时也会被删除，不会长期驻留。
 - 页面不使用 `alert` / `confirm` / `prompt`（沙箱 iframe 会拦截），删除类操作一律用「再点一次确认」；所有数据都通过 `textContent` 渲染，不拼接 HTML。
-- 不包含统计、遥测或任何外部请求；上游报错原文只在本机页面展示，并截断到 180 字符。
+- 插件不收集遥测数据。检测通过网关或 CLI 向所选供应商发起真实请求，可能消耗额度。分享报错前请检查并遮盖敏感内容。
 
 ## 本地接口
 
@@ -357,7 +358,7 @@ magpie plugin options github:napstablook666/magpie-provider-health '{"port":3498
 | `DELETE` | `/api/history/:id` | `{ deleted: true }`；不存在返回 `404` |
 | `DELETE` | `/api/history` | `{ cleared: true, removed: N }` |
 
-启停、移除和清理勾选会先备份 `providers.json` 到配置目录下的 `provider-health-backups/`。备份失败不写入；手动检测、自动体检或目标供应商的补测正在进行时返回 `409 busy`。
+启停、移除和清理勾选会先把完整的 `providers.json` 复制到 `provider-health-backups/`，备份失败则不写入。手动检测、自动体检或目标供应商的补测正在进行时，管理请求返回 `409 busy`。自动体检和补测另用 `provider-auto-backups/`；备份失败会记录错误，任务仍可能更新勾选。两处备份都可能含密钥，保护方式见[隐私与安全](#隐私与安全)。
 
 `POST /api/check` 的请求体是可选的：
 

@@ -28,7 +28,7 @@ Sends a tiny request to each enabled provider — by default probing every model
 - **What gets probed**: only the models you ticked in magpie (the ones the agent can see), or hand-picked models.
 - **How**: one tiny streaming request (`max_tokens: 64`, 8-second first-output timeout) per model through the local gateway, falling back across Chat / Responses / Messages / Gemini / Embeddings and preferring the protocol implied by the provider's `baseAPI`.
 - **How to read it**: results roll up per provider (`partial` when only some models work) and expand down to every model and protocol attempt, with latency and a truncated upstream error.
-- **Stays local**: binds to `127.0.0.1` only, never reads API keys, makes no external requests; check records can be deleted at any time.
+- **Local dashboard**: listens on `127.0.0.1` only. The provider list omits API keys. You can delete check records at any time.
 
 
 ## Fork changes (based on 0.1.2)
@@ -98,7 +98,7 @@ This repository is an enhanced fork of [Qiqi-Cici/magpie-provider-health](https:
 - **Manual checks**: the provider scope, model picker, mode and timeout share one form. Use the sidebar to jump to a setting. The header shows what will run. Light and dark themes follow the host, and narrow screens show results as stacked rows.
 - **Recovery**: retry a failed save with **重新保存**. If the local service disconnects, the page retries status reads without resubmitting the check. Save any edits to the automatic check settings before starting a run.
 - **Zero third-party dependencies**: only Node built-ins and `fetch` — no `npm install` needed.
-- **Local first**: the page service binds to `127.0.0.1`, validates `Host` against DNS rebinding, only allows the sandboxed page's `Origin: null` and the service's own origin cross-origin, and never reads API keys.
+- **Local first**: the page service binds to `127.0.0.1`, validates `Host` against DNS rebinding, only allows the sandboxed page's `Origin: null` and the service's own origin cross-origin, and omits key fields from `/api/providers`.
 - **Resilient**: bounded concurrency, per-attempt timeout, automatic standby and takeover when the port is busy, no errors on host restarts; the page never uses `alert` / `confirm` / `prompt` and renders everything through `textContent`.
 
 ## How it works
@@ -311,7 +311,7 @@ Restart the plugin host (or toggle the plugin off and on in magpie) for a new po
 - **Verified on**: `0.1.4572`.
 - **Dependency surface** (only these three, all local):
   1. **Local page service contract** — `magpie.page` (sandboxed iframe loads `page/index.html`, `boot.js` reads `window.magpie.ready` / `options.get()` and navigates to `127.0.0.1:<port>`), the `server(input, options)` export of `index.mjs`, and the `port` / `timeoutMs` plugin options.
-  2. **Gateway `/v1/*`** — `GET /v1/models` (the models visible to the agent) and `POST /v1/chat/completions`, `/v1/responses`, `/v1/messages`, `/v1beta/models/{model}:generateContent`, `/v1/embeddings` (probes). Keys, sign-in state and protocol conversion are all handled by the gateway; this plugin never reads keys.
+  2. **Gateway `/v1/*`** — `GET /v1/models` (the models visible to the agent) and `POST /v1/chat/completions`, `/v1/responses`, `/v1/messages`, `/v1beta/models/{model}:generateContent`, `/v1/embeddings` (probes). The gateway handles authentication, sign-in state and protocol conversion. Automatic checks and provider rechecks also use the Magpie CLI.
   3. **Config directory files** — `providers.json`, `plugin-providers.json`, `gateway.json` (`addr` and `version`) and the `provider-health-history.json` this plugin writes; the `MAGPIE_ADDR` environment variable overrides the gateway address.
 - **Degraded behaviour** (version differences never break the page outright):
   - A provider without `baseAPI` (or with an unknown value) starts from Chat and falls back through `chat → responses → messages → gemini`; `baseAPI` aliases (`openai` / `openai-compatible` / `claude` / `messages` / `google` / `openai-responses`, …) are normalised first.
@@ -328,12 +328,13 @@ Restart the plugin host (or toggle the plugin off and on in magpie) for a new po
 
 - The page service binds to `127.0.0.1` only and accepts requests whose `Host` is `127.0.0.1` or `localhost` (DNS rebinding protection).
 - Cross-origin access is granted only to magpie's sandboxed page (opaque origin `Origin: null`) and the service's own origin; other website origins are rejected (allowed methods: `GET`, `POST`, `PUT`, `DELETE`, `OPTIONS`).
-- API keys in `providers.json` are never read — only `id`, `name` and `off`, plus the internal `baseAPI` used to rank protocols (never exposed by `/api/providers`). All real requests are performed by the local magpie gateway; keys never pass through this plugin.
+- **Dashboard and local configuration**: `/api/providers` omits key fields and `baseAPI`. The plugin reads `providers.json` locally. For automatic checks and rechecks, it looks for a configured `key` or `keys` and a protocol endpoint to decide whether to stream through the gateway.
+- **Full backups may contain API keys and account credentials.** In the config directory, `provider-health-backups/` holds copies made before enabling, disabling or removing providers or clearing model picks. `provider-auto-backups/` holds copies made when automatic checks and provider rechecks start. Both copy `providers.json` without redaction. Restrict access to both directories as you would the original file. Keep them out of version control, support tickets and shared logs. Deleting check records does not delete these backups.
 - Check records are written to `provider-health-history.json` in magpie's config directory (at most 50 records). They store only the granularity, the per-model timeout, the hand-picked model keys, the model scope, provider id / name, status, tested model and model details (model name / status / protocol that answered / latency / error summary), and the per-attempt trace (protocol / status / HTTP code / latency / error summary) — **no API keys and no request or response bodies**. The file stays on this machine and can be pruned per record, in bulk, or cleared from the page.
 - Check settings live in `provider-health-settings.json` next to the history file and only hold provider ids, hand-picked model keys (`provider/model`), the model scope, the granularity and the per-model timeout — **no API keys**; the file stays on this machine.
 - While a check is running an extra `provider-health-current.json` snapshot is written next to it (same kind of summary data, no keys and no bodies) so a host restart can finish the run off as an `interrupted` record; it is deleted as soon as the run finishes normally, and also deleted after a successful recovery or when the snapshot is corrupt, so it never lingers.
 - The page never uses `alert` / `confirm` / `prompt` (sandboxed iframes block them) — every delete needs a second click instead — and renders all data through `textContent` without string-concatenated HTML.
-- No analytics, telemetry or external requests; upstream error messages are shown locally and truncated to 180 characters.
+- The plugin collects no telemetry. Probes send real requests to selected providers through the gateway or CLI and can consume quota. Review error messages for sensitive details before sharing them.
 
 ## Local API
 
@@ -357,7 +358,7 @@ Restart the plugin host (or toggle the plugin off and on in magpie) for a new po
 | `DELETE` | `/api/history/:id` | `{ deleted: true }`; `404` when missing |
 | `DELETE` | `/api/history` | `{ cleared: true, removed: N }` |
 
-Before changing a provider’s status or removing a provider or model pick, the service backs up `providers.json` in the config directory’s `provider-health-backups/` folder. If the backup fails, the file stays unchanged. These requests return `409 busy` during a manual or automatic check, or while the target provider is being rechecked.
+Before changing a provider’s status or removing a provider or model pick, the service copies the full `providers.json` to `provider-health-backups/`. If the backup fails, the file stays unchanged. These requests return `409 busy` during a manual or automatic check, or while the target provider is being rechecked. Automatic checks and rechecks use `provider-auto-backups/` instead. A backup failure is logged and the run may still update picks. For handling both sets of sensitive files, see [Privacy & Security](#privacy--security).
 
 The `POST /api/check` body is optional:
 

@@ -325,6 +325,7 @@ test("自动体检与并行补测共享模型并发上限，按运行隔离取�
   };
   // 进度快照不可写不应像显式保存设置那样阻止运行。
   mkdirSync(runner.stateFile);
+  writeFileSync(runner.backupDir, "阻止创建备份目录");
   const started = runner.startRun();
   assert.equal(started.ok, true);
   assert.equal(started.runId, runner.getState().run.id);
@@ -373,6 +374,8 @@ test("自动体检与并行补测共享模型并发上限，按运行隔离取�
   assert.equal(state.last, last);
   assert.equal(state.history.length, 1);
   assert.equal(existsSync(runner.lockFile), false);
+  assert.ok(runner.logLines.some((line) => line.includes("备份 providers.json 失败")));
+  assert.ok(!runner.logLines.some((line) => line.includes("已备份 providers.json")));
 });
 
 test("补测全部模型：可用时只更新该供应商勾选，无可用时保留原勾选且不污染定时记录", async () => {
