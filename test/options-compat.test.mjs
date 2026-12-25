@@ -132,8 +132,9 @@ function createMockGateway({
     if (req.method === "GET" && req.url === "/v1/models") {
       const sendModels = () => {
         if (res.destroyed || res.writableEnded) return;
-        const status = modelsFail ? 500 : 200;
-        const body = modelsFail
+        const failed = typeof modelsFail === "function" ? modelsFail() : modelsFail;
+        const status = failed ? 500 : 200;
+        const body = failed
           ? JSON.stringify({ error: { message: "models endpoint exploded" } })
           : String(modelsRaw != null ? modelsRaw : JSON.stringify({ object: "list", data: models }));
         const headers = { "content-type": modelsContentType };
@@ -776,9 +777,11 @@ test("超时真实行为：网关延迟 1200ms 时 timeoutMs=1000 判 timeout（
 // 3. 指定模型检测
 // ============================================================
 test("指定模型：只探测指定模型，state / 202 / 结果 / 网关请求都对得上", async (t) => {
+  let reads = 0;
   const { gateway, service } = await boot(t, {
     providers: MF_PROVIDERS,
     models: MF_MODELS,
+    modelsDelay: () => { reads++; return 0; },
     dispatch: dispatchByModel(MF_HANDLERS),
   });
 
@@ -816,6 +819,7 @@ test("指定模型：只探测指定模型，state / 202 / 结果 / 网关请求
   assert.deepEqual(row.models.map((m) => m.model), ["chat-mini"]);
 
   // 网关只收到这一个模型的请求
+  assert.equal(reads, 1, "校验和执行必须使用同一份网关列表");
   assert.deepEqual(gateway.models(), ["mock-ok/chat-mini"], "只应探测指定的模型");
   assert.deepEqual(gateway.paths(), ["/v1/chat/completions"]);
 });
@@ -1059,6 +1063,22 @@ test("指定模型 + /v1/models 不可达：照常 202，runCheck 写 state.erro
     assert.equal(p.modelCount, null);
     assert.deepEqual(p.models, []);
   }
+
+  // 如果校验时失败、下一次请求立刻恢复，也不能在本轮重读后扩大到全量。
+  let reads = 0;
+  const transient = await boot(t, {
+    providers: MF_PROVIDERS,
+    models: MF_MODELS,
+    dispatch: dispatchByModel(MF_HANDLERS),
+    modelsFail: () => ++reads === 1,
+  });
+  const response = await postCheck(transient.service.url, { models: ["mock-ok/chat-mini"] });
+  assert.equal(response.status, 202);
+  const failed = await waitForFinish(transient.service.url);
+  assert.match(failed.error, /无法读取网关模型列表/);
+  assert.deepEqual(transient.gateway.models(), []);
+  assert.equal(reads, 1);
+  assert.deepEqual(await getHistory(transient.service.url), { items: [] });
 });
 
 test("指定模型 + /v1/models 畸形：state.error 含「格式无法识别」，/api/providers 降级", async (t) => {
