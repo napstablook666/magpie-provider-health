@@ -199,6 +199,11 @@ test("供应商移除：插件类只隐藏、普通供应商删除并记入 dele
     doc = JSON.parse(readFileSync(file, "utf8"));
     assert.equal(doc.providers.find((p) => p.id === "plug").hidden, true);
 
+    assert.deepEqual(_internal.loadProviders(dir), [], "已隐藏的插件供应商不可在下次刷新时重新参与检测");
+    writeFileSync(file, JSON.stringify({ providers: { mapped: { name: "Mapped" } } }));
+    writeFileSync(join(dir, "plugin-providers.json"), JSON.stringify({ mapped: { models: ["x"] } }));
+    assert.equal(_internal.removeProviderFromConfig(dir, "mapped").mode, "hidden");
+    assert.equal(JSON.parse(readFileSync(file, "utf8")).providers.mapped.hidden, true);
     const missing = _internal.removeProviderFromConfig(dir, "missing");
     assert.equal(missing.ok, false);
     assert.equal(missing.status, 404);

@@ -1747,3 +1747,98 @@ test("文档一致性（介绍精简）：description 与 summary 中文且短�
   assert.ok(changelog.indexOf("## [0.1.2]") < changelog.indexOf("## [0.1.1]"), "0.1.2 段应在 0.1.1 段之上");
   assert.equal((changelog.match(/^## \[/gm) || []).length, 3, "CHANGELOG 应有 3 个版本段（0.1.2 / 0.1.1 / 0.1.0）");
 });
+
+test("供应商禁用/启用：POST /api/provider/disable 修改 off 并备份，支持恢复启用与对象映射", async (t) => {
+  const dir = makeEmptyConfigDir(t);
+  const file = join(dir, "providers.json");
+  const original = JSON.stringify(
+    {
+      providers: [
+        { id: "p-a", name: "Provider A" },
+        { id: "p-b", name: "Provider B", key: "secret", models: ["m"] },
+      ],
+      order: ["p-a", "p-b"],
+      groups: {},
+    },
+    null,
+    2,
+  );
+  writeFileSync(file, original, "utf8");
+  const service = await startServiceFor(t, dir);
+  const post = async (body) => {
+    const res = await fetch(service.url + "api/provider/disable", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, body: await res.json() };
+  };
+
+  const disabled = await post({ id: "p-b" });
+  assert.equal(disabled.status, 200);
+  assert.equal(disabled.body.ok, true);
+  assert.equal(disabled.body.off, true);
+  assert.equal(disabled.body.changed, true);
+  assert.equal(disabled.body.mode, "disabled");
+  assert.ok(existsSync(disabled.body.backup), "禁用前应备份 providers.json");
+  assert.equal(readFileSync(disabled.body.backup, "utf8"), original);
+  let doc = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(doc.providers.find((p) => p.id === "p-b").off, true);
+  assert.equal(doc.providers.find((p) => p.id === "p-a").off, undefined, "只改目标供应商的 off");
+  assert.deepEqual(doc.order, ["p-a", "p-b"]);
+  assert.equal(doc.providers.find((p) => p.id === "p-b").key, "secret", "其他配置字段应保留");
+
+  const again = await post({ id: "p-b", off: true });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.changed, false, "已是目标状态时不重复写盘");
+
+  const enabled = await post({ id: "p-b", off: false });
+  assert.equal(enabled.status, 200);
+  assert.equal(enabled.body.off, false);
+  assert.equal(enabled.body.mode, "enabled");
+  doc = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(doc.providers.find((p) => p.id === "p-b").off, false);
+
+  assert.equal((await post({})).status, 400);
+  assert.equal((await post({ id: "p-b", off: "yes" })).status, 400);
+  assert.equal((await post({ id: "missing" })).status, 404);
+
+  writeFileSync(file, JSON.stringify({ "p-map": { name: "Map", off: true } }), "utf8");
+  const mapped = _internal.setProviderOffInConfig(dir, "p-map", false);
+  assert.equal(mapped.ok, true);
+  assert.equal(mapped.changed, true);
+  assert.equal(JSON.parse(readFileSync(file, "utf8"))["p-map"].off, false);
+});
+
+test("已确认模型清理：同 ID 仅处理指定供应商，校验或备份失败不写配置", async (t) => {
+  const dir = makeEmptyConfigDir(t);
+  const file = join(dir, "providers.json");
+  const doc = { providers: { a: { models: ["x"] }, alias: { id: "b", models: [{ id: "x" }, "y"], pickedFrom: ["x", "y"] } } };
+  const original = JSON.stringify(doc);
+  writeFileSync(file, original);
+  const service = await startServiceFor(t, dir);
+  const post = async (items, confirmed = true) => {
+    const res = await fetch(service.url + "api/models/remove", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ items, confirmed }),
+    });
+    return res.json();
+  };
+  const item = { providerId: "b", modelId: "x" };
+  assert.equal((await post([item], false)).error, "confirmation_required");
+  assert.equal((await post([item, {}])).error, "invalid_items");
+  const backupDir = join(dir, "provider-health-backups");
+  writeFileSync(backupDir, "blocked");
+  assert.equal((await post([item])).error, "backup_failed");
+  assert.equal(readFileSync(file, "utf8"), original);
+  rmSync(backupDir);
+  const out = await post([item, item, { ...item, providerId: "missing" }]);
+  assert.equal(out.removed.length, 1);
+  assert.equal(out.skipped[0].reason, "provider_not_found");
+  assert.equal(readFileSync(out.backup, "utf8"), original);
+  doc.providers.alias.models = ["y"];
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), doc);
+  assert.equal((await post([item])).changed, false);
+  assert.equal(readdirSync(backupDir).length, 1);
+});
