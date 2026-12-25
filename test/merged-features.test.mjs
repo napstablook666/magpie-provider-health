@@ -6,11 +6,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import os, { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _internal } from "../lib/server.mjs";
-import { isExcludedProvider, modelMatchesPattern, targetCandidates } from "../lib/auto-magpie.mjs";
+import { isExcludedProvider, modelCatalog, modelMatchesPattern, targetCandidates } from "../lib/auto-magpie.mjs";
 import { Runner } from "../lib/auto-runner.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -162,8 +162,9 @@ test("自动体检计数守恒：tested/untested/skipped 不丢模型，历史�
   }
 });
 
-test("供应商移除：插件类只隐藏、普通供应商删除并记入 deleted、写盘前备份", () => {
+test("供应商移除：插件只隐藏且退出两页补全，普通供应商删除并记入 deleted，写盘前备份", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "provider-health-remove-"));
+  t.mock.method(os, "homedir", () => dir);
   try {
     const file = join(dir, "providers.json");
     const original = JSON.stringify(
@@ -201,9 +202,20 @@ test("供应商移除：插件类只隐藏、普通供应商删除并记入 dele
 
     assert.deepEqual(_internal.loadProviders(dir), [], "已隐藏的插件供应商不可在下次刷新时重新参与检测");
     writeFileSync(file, JSON.stringify({ providers: { mapped: { name: "Mapped" } } }));
-    writeFileSync(join(dir, "plugin-providers.json"), JSON.stringify({ mapped: { models: ["x"] } }));
+    writeFileSync(join(dir, "plugin-providers.json"), JSON.stringify({
+      mapped: { name: "Mapped", models: ["only-mapped", "shared"] },
+      visible: { name: "Visible", models: ["shared"] },
+    }));
+    const cache = join(dir, ".cache", "magpie", "models");
+    mkdirSync(cache, { recursive: true });
+    writeFileSync(join(cache, "mapped.json"), JSON.stringify({ models: ["cached-only"] }));
+    assert.ok(_internal.modelCatalogPayload(dir).models.some((m) => m.id === "cached-only"));
+    assert.ok(modelCatalog(dir).some((m) => m.id === "only-mapped"));
     assert.equal(_internal.removeProviderFromConfig(dir, "mapped").mode, "hidden");
     assert.equal(JSON.parse(readFileSync(file, "utf8")).providers.mapped.hidden, true);
+    for (const models of [_internal.modelCatalogPayload(dir).models, modelCatalog(dir)]) {
+      assert.deepEqual(models, [{ id: "shared", providers: ["Visible"] }], "隐藏项不能从插件或缓存回流，也不能删除其他供应商的同名模型");
+    }
     const missing = _internal.removeProviderFromConfig(dir, "missing");
     assert.equal(missing.ok, false);
     assert.equal(missing.status, 404);
