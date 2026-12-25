@@ -569,7 +569,7 @@ magpie-provider-health/
 
 ### Test coverage
 
-Eight test files, 172 cases, all run with `node --test` (plus one real-browser smoke pass over rendering and interaction):
+Eight test files, 174 cases, all run with `node --test` (plus one real-browser smoke pass over rendering and interaction):
 
 - **Unit tests** (`test/plugin.test.mjs`) — mapping HTTP status codes and error messages to statuses; model selection priority.
 - **End-to-end** (`test/plugin.test.mjs`) — local mock gateway covering every status and result ordering.

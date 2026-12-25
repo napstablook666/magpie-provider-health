@@ -563,6 +563,34 @@ test("模型目录失败：截断与响应读取错误保留独立的错误分�
   }
 });
 
+test("providerListPayload：通配监听地址走回环且显式地址优先", async (t) => {
+  const gateway = await createMockGateway({ models: [gwModel("mock-ok/chat-pro")] });
+  t.after(() => gateway.close());
+  const previous = process.env.MAGPIE_ADDR;
+  delete process.env.MAGPIE_ADDR;
+  t.after(() => {
+    if (previous === undefined) delete process.env.MAGPIE_ADDR;
+    else process.env.MAGPIE_ADDR = previous;
+  });
+  const cfg = makeRawConfigDir(t, {
+    "providers.json": { providers: [{ id: "mock-ok", name: "Mock OK" }] },
+  });
+  for (const field of ["addr", "listen"]) {
+    for (const host of ["[::]", "0.0.0.0", "*", "::"]) {
+      writeFileSync(join(cfg, "gateway.json"), JSON.stringify({ [field]: `${host}:${gateway.port}` }));
+      const payload = await providerListPayload(cfg);
+      assert.equal(payload.providers[0].modelCount, 1, `${field}=${host} 应取得模型而非降级为空`);
+      assert.deepEqual(payload.providers[0].models.map((model) => model.id), ["mock-ok/chat-pro"]);
+    }
+  }
+  // 配置指向失效端口，显式覆盖仍必须生效；普通地址与通配地址均覆盖。
+  writeFileSync(join(cfg, "gateway.json"), JSON.stringify({ addr: "127.0.0.1:1" }));
+  for (const host of ["127.0.0.1", "[::]", "0.0.0.0"]) {
+    process.env.MAGPIE_ADDR = `http://${host}:${gateway.port}/`;
+    assert.equal((await providerListPayload(cfg)).providers[0].modelCount, 1);
+  }
+});
+
 // ============================================================
 // 2. 超时设置：插件选项 / 页面 / POST /api/check
 // ============================================================

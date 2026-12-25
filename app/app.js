@@ -1,4 +1,5 @@
 (function () {
+  const { apiFetch, readModelCatalog } = window.ProviderHealthApi;
   // ---- 主题 ----
   const params = new URLSearchParams(location.search);
   const themeParam = params.get("theme");
@@ -393,6 +394,7 @@
   // 模型名自动补全：本地目录（providers.json / plugin-providers.json / 实时模型缓存）聚合结果。
   let modelCatalog = [];
   let modelCatalogLoaded = false;
+  let modelCatalogFailed = false;
   let suggestItems = [];
   let suggestIndex = -1;
   let modelNote = "";
@@ -524,7 +526,7 @@
     settingsDirty = false;
     setSettingsStatus("正在保存设置…", "saving");
     try {
-      const res = await fetch("api/settings", {
+      const res = await apiFetch("api/settings", {
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(currentSettingsPayload()),
@@ -605,7 +607,7 @@
   }
 
   async function fetchSettings() {
-    const res = await fetch("api/settings", { cache: "no-store" });
+    const res = await apiFetch("api/settings", { cache: "no-store" });
     if (!res.ok) throw new Error("HTTP " + res.status);
     const body = await res.json();
     return body && body.settings && typeof body.settings === "object" ? body.settings : null;
@@ -1224,16 +1226,13 @@
   }
 
   async function loadModelCatalog() {
-    try {
-      const res = await fetch("api/model-catalog", { cache: "no-store" });
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      const body = await res.json();
-      modelCatalog = Array.isArray(body && body.models) ? body.models : [];
-    } catch {
-      modelCatalog = [];
-    } finally {
-      modelCatalogLoaded = true;
-    }
+    const result = await readModelCatalog(
+      () => apiFetch("api/model-catalog", { cache: "no-store" }),
+      modelCatalog,
+    );
+    modelCatalog = result.models;
+    modelCatalogFailed = !result.ok;
+    modelCatalogLoaded = true;
     if (document.activeElement === modelSearchInput && modelSearchInput.value.trim()) renderModelSuggest();
   }
 
@@ -1287,9 +1286,11 @@
     if (!items.length) {
       const empty = document.createElement("div");
       empty.className = "model-suggest-empty";
-      empty.textContent = modelCatalogLoaded
-        ? "没有匹配的模型名，按回车可直接使用输入的模型名"
-        : "正在读取模型目录…";
+      empty.textContent = modelCatalogFailed
+        ? "模型目录加载失败，可重试刷新模型或直接输入模型名"
+        : modelCatalogLoaded
+          ? "没有匹配的模型名，按回车可直接使用输入的模型名"
+          : "正在读取模型目录…";
       modelSuggest.appendChild(empty);
       modelSuggest.hidden = false;
       modelSearchInput.setAttribute("aria-expanded", "true");
@@ -1772,7 +1773,7 @@
   }
 
   async function fetchProviders() {
-    const res = await fetch("api/providers", { cache: "no-store" });
+    const res = await apiFetch("api/providers", { cache: "no-store" });
     if (!res.ok) throw new Error("HTTP " + res.status);
     const body = await res.json();
     const list = Array.isArray(body && body.providers) ? body.providers : [];
@@ -1957,7 +1958,7 @@
     renderFallbackPanel();
     refreshRunView();
     try {
-      const res = await fetch("api/provider/remove", {
+      const res = await apiFetch("api/provider/remove", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ id: providerId }),
@@ -1996,7 +1997,7 @@
         if (!fb.running || !fb.runId) continue;
         anyRunning = true;
         try {
-          const res = await fetch("api/provider/fallback?runId=" + encodeURIComponent(fb.runId), { cache: "no-store" });
+          const res = await apiFetch("api/provider/fallback?runId=" + encodeURIComponent(fb.runId), { cache: "no-store" });
           const body = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(body.message || body.error || "HTTP " + res.status);
           fb.phase = body.phase || fb.phase;
@@ -2053,7 +2054,7 @@
     renderFallbackPanel();
     refreshRunView();
     try {
-      const res = await fetch("api/provider/fallback", {
+      const res = await apiFetch("api/provider/fallback", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ id: providerId }),
@@ -2427,7 +2428,7 @@
   }
 
   async function fetchState() {
-    const res = await fetch("api/state", { cache: "no-store" });
+    const res = await apiFetch("api/state", { cache: "no-store" });
     if (!res.ok) throw new Error("HTTP " + res.status);
     return res.json();
   }
@@ -2522,7 +2523,7 @@
 
   async function loadHistory() {
     try {
-      const res = await fetch("api/history", { cache: "no-store" });
+      const res = await apiFetch("api/history", { cache: "no-store" });
       if (!res.ok) throw new Error("HTTP " + res.status);
       const body = await res.json();
       historyItems = Array.isArray(body && body.items) ? body.items : [];
@@ -2788,7 +2789,7 @@
   async function openDetail(id, initialFilter) {
     disarmConfirm();
     try {
-      const res = await fetch("api/history/" + encodeURIComponent(id), { cache: "no-store" });
+      const res = await apiFetch("api/history/" + encodeURIComponent(id), { cache: "no-store" });
       if (res.status === 404) {
         // 记录可能已被清掉，刷新一次列表即可。
         detailId = null;
@@ -2864,7 +2865,7 @@
     }
     disarmConfirm();
     try {
-      const res = await fetch("api/history/" + encodeURIComponent(id), { method: "DELETE" });
+      const res = await apiFetch("api/history/" + encodeURIComponent(id), { method: "DELETE" });
       if (!res.ok && res.status !== 404) throw new Error("HTTP " + res.status);
       historySelected.delete(id);
     } catch (e) {
@@ -2894,7 +2895,7 @@
     }
     disarmConfirm();
     try {
-      const res = await fetch("api/history/delete", {
+      const res = await apiFetch("api/history/delete", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ ids }),
@@ -2921,7 +2922,7 @@
     }
     disarmConfirm();
     try {
-      const res = await fetch("api/history", { method: "DELETE" });
+      const res = await apiFetch("api/history", { method: "DELETE" });
       if (!res.ok) throw new Error("HTTP " + res.status);
       historySelected.clear();
     } catch (e) {
@@ -2944,7 +2945,7 @@
     }
     disarmConfirm();
     try {
-      const res = await fetch("api/history/" + encodeURIComponent(id), { method: "DELETE" });
+      const res = await apiFetch("api/history/" + encodeURIComponent(id), { method: "DELETE" });
       if (!res.ok && res.status !== 404) throw new Error("HTTP " + res.status);
       historySelected.delete(id);
     } catch (e) {
@@ -3009,7 +3010,7 @@
     runBtn.classList.add("busy");
     runBtn.textContent = "检测中…";
     try {
-      const res = await fetch("api/check", {
+      const res = await apiFetch("api/check", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),

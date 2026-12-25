@@ -5,9 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## Fork 变更（2026-12-20，基于 0.1.2）
 
-本分支合并自动体检、模型名自动补全、立即检测按钮与 API 签到排除，保持上游 0.1.2 版本号以便插件内自动更新；全部 **172 tests** 覆盖八个测试文件（eight files）：
+本分支合并自动体检、模型名自动补全、立即检测按钮与 API 签到排除，保持上游 0.1.2 版本号以便插件内自动更新；全部 **174 tests** 覆盖八个测试文件（eight files）：
 
 - 新增 `test/merged-features.test.mjs` 回归检查（脚本/内联脚本 `node --check`、静态资源白名单与存在性、API 签到排除、指定模型匹配）。
+- 修复 `file:` 页面的 API 地址解析，HTTP(S) 保留反向代理子路径；模型补全目录加载失败时保留旧值并提示，与成功空目录区分。
+- 手动与自动体检共用网关地址解析，将通配监听地址转成回环地址，保留 `MAGPIE_ADDR` 显式覆盖；回归覆盖 `/api/providers` 实际取模，防止网关正常而页面模型为零。
+- `AGENTS.md` 补充端口/PID/加载目录核验、同一候选验证证据复用和跨工作树修复采用约定。
 - 完整测试文件：`test/plugin.test.mjs`、`test/features.test.mjs`、`test/protocols.test.mjs`、`test/selected-models.test.mjs`、`test/options-compat.test.mjs`、`test/recovery-scope.test.mjs`、`test/settings-ui.test.mjs`、`test/merged-features.test.mjs`。
 - 界面新增自动体检标签页（`app/auto.html`）、模型补全下拉、内联立即检测按钮；后端新增 `/api/auto/*` 与 `/api/model-catalog`。
 - P0/P1 性能优化：手动探测改为 64-token 流式小任务与 8 秒首输出超时；全局并发 32，供应商级 AIMD 限流（4→16）与连续 429 熔断；新增 `provider-health-ledger.jsonl` 与 `GET /api/ledger/stats`；自动体检按运行保留明细并修正计数口径。
