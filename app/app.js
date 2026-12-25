@@ -446,11 +446,12 @@
   let runExpanded = new Set(); // 本次结果里展开过的行（供应商行 p:id，模型行 p:id::m:model）
   let detailExpanded = new Set(); // 详情视图里展开过的行
   let runSelected = new Set(); // 本次结果页勾选待管理的供应商 id
-  let lastRunShown = []; // 当前筛选 / 搜索后可见的结果，供「全选」与批量操作条使用
+  let lastRunShown = []; // 当前筛选下可见且仍可管理的供应商，供全选、复制和批量操作共用
   let bulkAction = ""; // 移除、启用、禁用共用一把锁，避免交叉写入。
   let toastTimer = null;
   let fallbackJobs = new Map(); // 指定模型未通过后的「补测全部模型」任务：providerId → 任务状态
   let fallbackPollTimer = null;
+  let retryFallbackList = false; // 重开页面时列表也可能断线，此时还没有任何卡片可轮询。
   let fallbackStarting = new Set(); // 正在提交启动请求的供应商，防止同一供应商重复发起
 
   // 二次点击确认（删除 / 清空），避免使用被沙箱拦截的 confirm
@@ -846,7 +847,9 @@
 
       const tdExp = document.createElement("td");
       tdExp.className = "c-exp";
-      if (selectable && r.id) {
+      // 结果是检测时的快照；当前供应商列表只决定还能对哪些行执行操作。
+      const available = knownIds.has(r.id);
+      if (selectable && available) {
         const check = document.createElement("input");
         check.type = "checkbox";
         check.className = "row-check";
@@ -975,14 +978,19 @@
       tdDetail.appendChild(detailText);
       tdDetail.title = detail;
       const providerDisabled = providerIsOff(r.id);
-      if (opts.allowFallback && !providerDisabled) {
+      if (r.id && !available) {
+        const note = document.createElement("div");
+        note.className = "fallback-note";
+        note.textContent = "供应商已移除或隐藏";
+        tdDetail.appendChild(note);
+      } else if (opts.allowFallback && !providerDisabled) {
         const action = fallbackActionFor(r, opts.canManage);
         if (action) {
           tdDetail.classList.add("has-fallback");
           tdDetail.appendChild(action);
         }
       }
-      if (opts.canManage && r.id) {
+      if (opts.canManage && available) {
         const manage = document.createElement("div");
         manage.className = "row-manage";
         manage.appendChild(providerToggleButton(r.id, providerDisabled));
@@ -2118,13 +2126,13 @@
   function scheduleFallbackPoll() {
     if (fallbackPollTimer) return;
     fallbackPollTimer = setTimeout(async () => {
-      if ([...fallbackJobs.values()].some((fb) => fb.awaitingId)) await restoreFallbacks();
+      if (retryFallbackList) await restoreFallbacks();
       const live = [...fallbackJobs.values()].filter((fb) => fb.running && fb.runId);
       const finished = await Promise.all(live.map(readFallbackProgress));
       fallbackPollTimer = null;
       renderFallbackPanel();
       refreshRunView();
-      if ([...fallbackJobs.values()].some((fb) => fb.running && (fb.runId || fb.awaitingId))) scheduleFallbackPoll();
+      if (retryFallbackList || [...fallbackJobs.values()].some((fb) => fb.running && fb.runId)) scheduleFallbackPoll();
       if (finished.some(Boolean)) {
         refreshProviders();
         loadModelCatalog();
@@ -2161,6 +2169,7 @@
       if (!res.ok) throw new Error("HTTP " + res.status);
       const { active } = await res.json();
       if (!Array.isArray(active)) throw new Error("补测任务列表无效");
+      retryFallbackList = false;
       for (const item of active) {
         const previous = fallbackJobs.get(item.providerId);
         if (!item.runId || (previous?.running && !previous.awaitingId) || previous?.runId === item.runId) continue;
@@ -2175,11 +2184,11 @@
       }
       if (active.length) scheduleFallbackPoll();
     } catch (error) {
+      retryFallbackList = true;
       for (const fb of fallbackJobs.values()) {
-        if (!fb.awaitingId) continue;
-        fb.connectionError = "启动响应未确认，正在重读补测列表：" + errText(error);
-        scheduleFallbackPoll();
+        if (fb.awaitingId) fb.connectionError = "启动响应未确认，正在重读补测列表：" + errText(error);
       }
+      scheduleFallbackPoll();
     }
     renderFallbackPanel();
     refreshRunView();
@@ -2362,10 +2371,6 @@
         changed.push(id);
         const nextOff = body.off === true;
         providers = providers.map((p) => (p && p.id === id ? { ...p, off: nextOff } : p));
-        if (lastJob && Array.isArray(lastJob.results)) {
-          const row = lastJob.results.find((r) => r && r.id === id);
-          if (row) row.off = nextOff;
-        }
       } catch (e) {
         failed.push({ id, message: errText(e) });
       }
@@ -2431,9 +2436,7 @@
         removed.push({ id, mode: body.mode || "removed", backup: body.backup || "" });
         runSelected.delete(id);
         selectedIds.delete(id);
-        if (lastJob && Array.isArray(lastJob.results)) {
-          lastJob.results = lastJob.results.filter((r) => r.id !== id);
-        }
+        knownIds.delete(id);
         const fb = fallbackJobs.get(id);
         if (fb) {
           fb.removing = false;
@@ -2447,6 +2450,8 @@
       }
     }
     if (removed.length) {
+      // 即使随后目录刷新失败，也不能让已删除项重新进入设置、批选或历史补测。
+      applyProviders(providers.filter((p) => knownIds.has(p.id)));
       await refreshProviders();
       loadModelCatalog();
       if (lastJob) render(lastJob);
@@ -2459,7 +2464,10 @@
         true,
       );
     } else if (removed.length) {
-      showToast("已移除 " + removed.length + " 个供应商", false);
+      const hidden = removed.filter((item) => item.mode === "hidden").length;
+      const deleted = removed.length - hidden;
+      const changes = [deleted && "已移除 " + deleted + " 个", hidden && "已隐藏 " + hidden + " 个"];
+      showToast(changes.filter(Boolean).join("，") + "供应商", false);
     }
     return { removed, failed };
   }
@@ -2497,13 +2505,6 @@
       return btn;
     };
     const fb = fallbackJobs.get(r.id);
-    if (fb && fb.removed) {
-      const note = document.createElement("span");
-      note.className = "fallback-note";
-      note.textContent = fb.removeMode === "hidden" ? "已隐藏该供应商" : "已移除该供应商";
-      wrap.appendChild(note);
-      return wrap;
-    }
     if (fb && fb.running) {
       addBtn(fb.cancelRequested ? "正在取消补测…" : "检测全部模型中…", "mini", null, true);
       return wrap;
@@ -2576,7 +2577,8 @@
       badge.className = "fallback-badge" + (fb.running ? " running" : fb.error || saveFailed ? " error" : " done");
       const cancelling = fb.cancelling || fb.cancelRequested;
       if (fb.running) badge.textContent = cancelling ? "取消中" : fb.phase === "refresh" ? "刷新目录中" : "检测全部模型中";
-      else badge.textContent = fb.removed ? "已移除" : fb.status === "cancelled" ? "已取消" : saveFailed ? "保存失败" : fb.error ? "失败" : "已完成";
+      else if (fb.removed) badge.textContent = fb.removeMode === "hidden" ? "已隐藏" : "已移除";
+      else badge.textContent = fb.status === "cancelled" ? "已取消" : saveFailed ? "保存失败" : fb.error ? "失败" : "已完成";
       head.appendChild(badge);
       const control = document.createElement("button");
       control.type = "button";
@@ -2655,7 +2657,7 @@
 
       const actions = document.createElement("div");
       actions.className = "fallback-actions";
-      if (!fb.running && fb.finished && !fb.removed) {
+      if (!fb.running && fb.finished && !fb.removed && knownIds.has(fb.providerId)) {
         const offNow = providerIsOff(fb.providerId);
         actions.appendChild(providerToggleButton(fb.providerId, offNow));
         if (fb.status !== "cancelled" && fallbackCanRemove(summary)) {
@@ -2752,7 +2754,7 @@
     const byFilter = filterResults(list, runFilter);
     const tokens = tokenizeQuery(runSearch);
     const shown = tokens.length ? applySearch(byFilter, runSearch) : byFilter;
-    lastRunShown = shown.slice();
+    lastRunShown = shown.filter((row) => knownIds.has(row.id));
     renderRows(tbody, shown, {
       expanded: runExpanded,
       tokens: tokens,
@@ -2762,7 +2764,7 @@
       selected: runSelected,
       onSelectionChange: () => syncResultBar(lastRunShown, running),
     });
-    syncResultBar(shown, running);
+    syncResultBar(lastRunShown, running);
 
     const filtered = runFilter !== "all";
     const searching = tokens.length > 0;

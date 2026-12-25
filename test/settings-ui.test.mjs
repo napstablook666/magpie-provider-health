@@ -2103,7 +2103,10 @@ test("补测卡片只取消 A，断线重读进度，重载接回 B，结束前�
   assert.match(panel.textContent, /alpha.*已取消.*beta/);
   assert.doesNotMatch(panel.textContent, /正在重试|所有已测模型均不可用/);
   active.shift();
+  offline = true; // 重载时首次列表读取也失败，尚无已知 runId 可轮询。
   const reopened = await openDashboard({ state, respond });
+  offline = false;
+  await reopened.poll();
   assert.match(reopened.$("fallback-panel").textContent, /beta.*取消补测/);
   Object.assign(active[0], { running: false, status: "done", summary: { ok: 1 } });
   await reopened.poll();
@@ -2113,22 +2116,37 @@ test("补测卡片只取消 A，断线重读进度，重载接回 B，结束前�
   ]);
 });
 
-test("结果管理：搜索或状态筛选取消隐藏选择与旧确认，复制、启停和移除只发送可见 ID", async () => {
-  for (const action of ["disable", "enable", "remove"]) {
+test("结果管理：筛选撤销隐藏选择与旧确认，操作仅限可见 ID，移除或隐藏不改写本轮和历史快照", async () => {
+  for (const action of ["disable", "enable", "remove", "hide"]) {
     const off = action === "enable";
-    const path = action === "remove" ? "api/provider/remove" : "api/provider/disable";
+    const removing = action === "remove" || action === "hide";
+    const path = removing ? "api/provider/remove" : "api/provider/disable";
     const results = [{ id: "alpha", status: "ok" }, { id: "beta", status: "network" }];
-    const { $, filters, requests, copies } = await openDashboard({
-      state: { running: false, results },
+    const state = { running: false, mode: "selected", selected: ["alpha", "beta"], modelFilter: ["alpha/chat", "beta/chat"], results };
+    const record = _internal.buildRecord(state, state.selected);
+    const { $, filters, requests, copies, data } = await openDashboard({
+      state, record,
       providers: results.map(({ id }) => ({ id, off, modelCount: 0 })),
-      respond: (url, body) => url === path ? { off: body.off } : undefined,
+      respond(url, body, data) {
+        if (url === "api/providers" && action === "hide" && data[url].providers.length === 1) {
+          throw new Error("隐藏后刷新失败");
+        }
+        if (url !== path) return;
+        const catalog = data["api/providers"];
+        if (removing) {
+          catalog.providers = catalog.providers.filter((p) => p.id !== body.id);
+          return { mode: action === "hide" ? "hidden" : "removed" };
+        }
+        catalog.providers.find((p) => p.id === body.id).off = body.off;
+        return { off: body.off };
+      },
     });
-    const button = $(action === "remove" ? "result-bulk-remove" : "result-bulk-disable");
+    const button = $(removing ? "result-bulk-remove" : "result-bulk-disable");
     const posts = () => requests.filter((r) => r.body && r.path.startsWith("api/provider/"));
     $("result-select-all").click();
     button.click();
     assert.match(button.textContent, /再点一次确认.+\(2\)/);
-    if (action === "remove") $("run-search").input("beta");
+    if (removing) $("run-search").input("beta");
     else filters.bad.click();
     assert.equal($("result-selected").textContent, "已选 1 / 当前 1 个");
     button.click();
@@ -2147,7 +2165,35 @@ test("结果管理：搜索或状态筛选取消隐藏选择与旧确认，复�
     assert.deepEqual(posts(), []);
     button.click();
     await flush();
-    assert.deepEqual(posts(), [{ path, body: action === "remove" ? { id: "beta" } : { id: "beta", off: !off } }]);
+    assert.deepEqual(posts(), [{ path, body: removing ? { id: "beta" } : { id: "beta", off: !off } }]);
+    assert.equal($("c-total").textContent, "2");
+    if (!removing) {
+      assert.ok($("tbody").textContent.includes(off ? "禁用供应商" : "启用供应商"));
+      continue;
+    }
+    assert.equal($("result-bar").hidden, true, "只显示被移除的行时不可批量管理");
+    $("run-search").input("");
+    const reopened = await openDashboard({ state, record, providers: data["api/providers"].providers });
+    for (const view of [$, reopened.$]) {
+      assert.equal(view("run-summary").textContent, "指定 2 个模型 · 逐个模型");
+      assert.match(view("foot").textContent, /范围：指定 2 个模型/);
+      assert.equal(view("result-selected").textContent, "已选 0 / 当前 1 个");
+      const row = view("history-tbody").children[0].children[0];
+      assert.equal(row.children[3].textContent, "可用 1部分 0异常 1停用 0");
+      row.click();
+      await flush();
+      assert.match(view("detail-meta").textContent, /范围指定 2 个模型/);
+      for (const [prefix, table] of [["c", "tbody"], ["d", "d-tbody"]]) {
+        assert.deepEqual(["total", "ok", "bad"].map((k) => view(`${prefix}-${k}`).textContent), ["2", "1", "1"]);
+        const beta = view(table).children[0].children.find((el) => el.textContent.includes("beta"));
+        assert.match(beta.textContent, /供应商已移除或隐藏/);
+        assert.doesNotMatch(beta.textContent, /检测全部模型|移除供应商|[启禁]用供应商/);
+        assert.ok(!descendants(beta).some((el) => el.type === "checkbox"));
+      }
+    }
+    $("result-select-all").click();
+    $("result-copy-ids").click();
+    assert.deepEqual(copies, ["beta", "alpha"]);
   }
 });
 
