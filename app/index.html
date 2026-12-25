@@ -31,38 +31,89 @@
         </span>
         <div class="brand-text">
           <h1 id="title">供应商体检</h1>
-          <p class="sub" id="sub">逐个检测供应商里你勾选的模型：自动选协议、逐模型探测，告诉你哪些现在真的可用。</p>
+          <p class="sub" id="sub" aria-live="polite">正在读取检测设置…</p>
         </div>
       </div>
-      <button id="run" class="run" type="button">一键检测</button>
+      <button id="run" class="run" type="button" disabled>一键检测</button>
     </header>
 
-    <section class="card picker" id="picker" aria-label="检测范围">
-      <div class="picker-head">
-        <div class="picker-title">
-          <h2>检测范围</h2>
-          <span class="picker-count" id="pick-count">已选 0 / 共 0</span>
+    <div class="service-notice" id="service-notice" role="status" hidden>
+      <span id="service-message"></span>
+      <button id="service-retry" class="mini" type="button">立即重试</button>
+    </div>
+    <div class="workspace">
+      <nav class="workspace-nav" id="workspace-nav" aria-label="功能菜单">
+        <div class="workspace-nav-group">
+          <h2 class="workspace-nav-label">手动检测</h2>
+          <button class="workspace-link active" type="button" data-view="providers" aria-current="page" aria-controls="picker">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h1m-1 10h1"/></svg>供应商范围</button>
+          <button class="workspace-link" type="button" data-view="models" aria-controls="picker">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/></svg>模型选取</button>
+          <button class="workspace-link" type="button" data-view="mode" aria-controls="picker">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg>检测模式</button>
+          <button class="workspace-link" type="button" data-view="timeout" aria-controls="picker">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>超时设置</button>
         </div>
-        <div class="picker-actions">
+        <div class="workspace-nav-group">
+          <h2 class="workspace-nav-label">结果与管理</h2>
+          <button class="workspace-link" id="workspace-run" type="button" data-view="run" aria-controls="results-view">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg>本次结果<span id="run-count" class="nav-count"></span></button>
+          <button class="workspace-link" id="workspace-history" type="button" data-view="history" aria-controls="results-view">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3 10a9 9 0 1 1 1 7m8-10v5l3 2"/></svg>检测记录<span id="history-count" class="nav-count"></span></button>
+          <button class="workspace-link" id="workspace-auto" type="button" data-view="auto" aria-controls="results-view">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 4v6h-6m6 0A8.5 8.5 0 0 0 4 8M4 20v-6h6m-6 0a8.5 8.5 0 0 0 16 2"/></svg>自动体检</button>
+        </div>
+      </nav>
+      <div class="workspace-content">
+    <section class="card picker" id="picker" aria-label="检测设置">
+      <h2 class="sr-only">检测设置</h2>
+      <section class="picker-block" aria-label="供应商范围">
+        <div class="picker-head">
+          <div class="picker-title">
+            <h3 class="block-title">供应商范围</h3>
+            <span class="picker-count" id="pick-count">正在读取…</span>
+          </div>
+          <button id="refresh-models" class="mini" type="button" title="重新读取供应商与网关模型列表">刷新模型</button>
+        </div>
+        <div class="picker-actions" id="picker-actions">
+          <div class="searchbar">
+            <span class="search-icon" aria-hidden="true">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="6.6" cy="6.6" r="4.3"/><path d="M9.9 9.9 13.5 13.5"/></svg>
+            </span>
+            <input id="provider-search" class="search-input" type="search" aria-label="搜索供应商名称或 ID" placeholder="搜索供应商名称或 ID" autocomplete="off" spellcheck="false">
+            <button class="search-clear" id="provider-clear" type="button" aria-label="清空供应商搜索" hidden>×</button>
+          </div>
+          <select id="provider-filter" class="timeout-select" aria-label="筛选供应商">
+            <option value="all">全部状态</option>
+            <option value="enabled">已启用</option>
+            <option value="off">已停用</option>
+            <option value="picked">已勾选</option>
+            <option value="unpicked">未勾选</option>
+          </select>
           <div class="picker-quick" role="group" aria-label="快速选择">
             <button id="pick-all" class="mini" type="button">全选</button>
             <button id="pick-on" class="mini" type="button">仅启用</button>
             <button id="pick-none" class="mini" type="button">清空</button>
           </div>
-          <button id="refresh-models" class="mini" type="button" title="重新读取网关模型列表（/v1/models），更新每个供应商的可选模型">刷新模型</button>
         </div>
-      </div>
-
-      <section class="picker-block" aria-label="供应商范围">
-        <h3 class="block-title">供应商范围</h3>
+        <div class="provider-match" id="provider-match" hidden>
+          <span role="status" id="provider-matches"></span>
+          <button type="button" class="link-btn" id="provider-reset">清除筛选</button>
+        </div>
         <div class="picker-list collapsed" id="picker-list"></div>
         <button id="picker-toggle" class="picker-toggle" type="button" aria-expanded="false" aria-controls="picker-list" hidden>展开全部</button>
-        <p class="pick-note" id="pick-note" hidden></p>
+        <div class="scope-warning" id="scope-warning" hidden>
+          <p class="pick-note" id="pick-note" hidden></p>
+          <button class="mini" type="button" id="use-providers">清空指定模型，按供应商检测</button>
+        </div>
+        <p class="picker-hint" id="picker-hint" role="status" hidden></p>
       </section>
 
-      <section class="picker-block" aria-label="自定义模型检测">
-        <h3 class="block-title">自定义模型检测</h3>
-        <button id="model-toggle" class="model-toggle" type="button" aria-expanded="false" aria-controls="model-panel">自定义模型检测（可选）</button>
+      <section class="picker-block" aria-label="模型选取">
+        <div class="model-head">
+          <h3 class="block-title">模型选取</h3>
+          <button id="model-toggle" class="model-toggle" type="button" aria-expanded="false" aria-controls="model-panel">自定义模型检测（可选）</button>
+        </div>
         <div class="msel" id="model-selected" hidden>
           <div class="msel-head">
             <span class="msel-title">已选模型 <b id="msel-count">0</b><span class="msel-meta" id="msel-meta"></span></span>
@@ -93,12 +144,23 @@
         </div>
       </section>
 
-      <div class="modebar">
-        <span class="modebar-label">检测粒度</span>
-        <div class="segmented" id="mode-group" role="group" aria-label="检测粒度">
-          <button id="mode-selected" class="seg active" type="button" aria-pressed="true" title="逐个检测每个供应商里已勾选（对 Agent 可见）的模型">逐个检测所选模型</button>
-          <button id="mode-rep" class="seg" type="button" aria-pressed="false" title="每个供应商只测 1 个最便宜的代表模型，快且省">快速：每供应商 1 个</button>
+      <div class="check-options">
+      <section class="picker-block" aria-label="检测模式">
+        <h3 class="block-title">检测模式</h3>
+        <div class="modebar">
+          <div class="segmented" id="mode-group" role="group" aria-label="检测粒度">
+            <button id="mode-selected" class="seg active" type="button" aria-pressed="true" title="逐个检测每个供应商里已勾选（对 Agent 可见）的模型">逐个检测所选模型</button>
+            <button id="mode-rep" class="seg" type="button" aria-pressed="false" title="每个供应商只测 1 个最便宜的代表模型，快且省">快速：每供应商 1 个</button>
+          </div>
         </div>
+        <div class="mode-hint-row">
+          <p class="mode-hint" id="mode-hint"></p>
+          <button id="mode-run" class="mode-run" type="button" hidden>立即检测</button>
+        </div>
+      </section>
+
+      <section class="picker-block" aria-label="超时设置">
+        <h3 class="block-title">超时设置</h3>
         <label class="timeout" title="单个模型单次协议尝试的超时；模型类失败触发协议回退时可能多次叠加">
           <span class="modebar-label">单模型超时</span>
           <select id="timeout-select" class="timeout-select" aria-label="单模型超时时间">
@@ -108,25 +170,29 @@
             <option value="90000">90 秒</option>
           </select>
         </label>
+        <p class="timeout-note">每次协议尝试单独计时，流式首输出最多等 8 秒。</p>
+      </section>
       </div>
-      <div class="mode-hint-row">
-        <p class="mode-hint" id="mode-hint"></p>
-        <button id="mode-run" class="mode-run" type="button" hidden>立即检测</button>
-      </div>
-      <p class="picker-hint" id="picker-hint" hidden></p>
       <div class="settings-bar" id="settings-bar">
         <span class="settings-status" id="settings-status" role="status" aria-live="polite">检测设置会自动保存</span>
+        <button id="settings-retry" class="mini" type="button" hidden>重新保存</button>
         <button id="settings-reset" class="settings-reset" type="button" title="恢复默认检测设置（全部供应商、逐个检测、默认超时、清空已选模型）">恢复默认</button>
       </div>
     </section>
 
-    <div class="tabs" role="tablist" aria-label="视图">
+    <div class="results-view" id="results-view" hidden>
+    <div class="tabs" role="tablist" aria-label="视图" hidden>
       <button id="tab-run" class="tab active" type="button" role="tab" aria-selected="true">本次结果</button>
       <button id="tab-history" class="tab" type="button" role="tab" aria-selected="false">检测记录 (0)</button>
       <button id="tab-auto" class="tab" type="button" role="tab" aria-selected="false">自动体检</button>
     </div>
 
-    <section class="panel" id="panel-run" role="tabpanel" aria-labelledby="tab-run">
+    <section class="panel" id="panel-run" aria-labelledby="workspace-run">
+      <div class="view-heading">
+        <h2>本次结果</h2>
+        <span id="run-summary"></span>
+        <button id="edit-scope" class="mini" type="button">调整检测范围</button>
+      </div>
       <section class="chips" id="chips" role="group" aria-label="按状态筛选结果" hidden>
         <button type="button" class="chip" data-filter="all" aria-pressed="true" title="点击查看全部供应商">
           <b id="c-total">0</b><span>供应商</span>
@@ -151,6 +217,16 @@
         </span>
         <input id="run-search" class="search-input" type="search" placeholder="搜索供应商或模型（支持模糊匹配）" aria-label="搜索供应商或模型" autocomplete="off" spellcheck="false">
         <button id="run-search-clear" class="search-clear" type="button" aria-label="清空搜索" title="清空搜索" hidden>×</button>
+      </div>
+      <div class="result-bar" id="result-bar" hidden>
+        <span class="sel-count" id="result-selected">已选 0 个</span>
+        <div class="result-actions">
+          <button id="result-select-all" class="mini" type="button">全选</button>
+          <button id="result-copy-ids" class="mini" type="button" disabled>复制所选 ID</button>
+          <button id="result-clear-select" class="mini" type="button" disabled>清空选择</button>
+          <button id="result-bulk-disable" class="mini" type="button" disabled>禁用所选 (0)</button>
+          <button id="result-bulk-remove" class="mini danger" type="button" disabled>移除所选 (0)</button>
+        </div>
       </div>
 
       <div class="progress" id="progress" hidden>
@@ -185,9 +261,9 @@
       <footer class="foot" id="foot"></footer>
     </section>
 
-    <section class="panel" id="panel-history" role="tabpanel" aria-labelledby="tab-history" hidden>
+    <section class="panel" id="panel-history" aria-labelledby="workspace-history" hidden>
       <div id="history-list-view">
-        <h2 class="sr-only">检测历史</h2>
+        <div class="view-heading"><h2>检测历史</h2><button id="history-refresh" type="button" class="mini">刷新记录</button></div>
         <div class="history-bar">
           <span class="history-note" id="history-note"></span>
           <div class="history-actions">
@@ -275,10 +351,14 @@
         <div class="fallback-panel" id="fallback-panel-history" hidden></div>
       </div>
     </section>
-    <section class="panel panel-auto" id="panel-auto" role="tabpanel" aria-labelledby="tab-auto" hidden>
+    <section class="panel panel-auto" id="panel-auto" aria-labelledby="workspace-auto" hidden>
       <iframe id="auto-frame" class="auto-frame" src="about:blank" title="自动体检" loading="lazy"></iframe>
     </section>
+    </div>
+      </div>
+    </div>
   </main>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
   <script src="api-url.cjs" defer></script>
   <script src="app.js" defer></script>
 </body>

@@ -224,6 +224,29 @@
     .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .wrap { padding: 18px 14px 36px; }
   }
+  @media (max-width: 680px) {
+    .table-wrap > table, #resultBody, #resultBody > tr, #resultBody > tr > td { display: block; }
+    .table-wrap > table > thead { display: none; }
+    #resultBody > tr[data-id] {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      align-items: center;
+      padding: 12px 14px;
+      gap: 10px 6px;
+      border-bottom: 1px solid var(--line);
+    }
+    #resultBody > tr[data-id] > td { grid-column: span 2; padding: 0; border: 0; overflow-wrap: anywhere; white-space: normal; }
+    #resultBody > tr[data-id] > td:first-child { grid-column: span 4; padding-right: 8px; }
+    #resultBody > tr[data-id] > td:nth-child(2) { justify-self: end; }
+    #resultBody > tr[data-id] > td:last-child { display: none; }
+    #resultBody td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+    #resultBody > .expanded { background: var(--panel); }
+    #resultBody > .detail-row > td { padding: 0 10px 12px; overflow-wrap: anywhere; }
+    .scope-line, .controls, .advanced, .tools { min-width: 0; overflow-wrap: anywhere; }
+    .adv-full.field { flex-wrap: wrap; }
+    .adv-full.field select, .adv-full input[type="text"], .target-input-wrap { width: 100%; min-width: 0; max-width: 100%; flex-basis: 100%; }
+    .seg { flex-wrap: wrap; }
+  }
   @media (max-width: 560px) {
     .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .stat:last-child { grid-column: 1 / -1; }
@@ -261,21 +284,19 @@
   <section class="card card-pad controls">
     <div class="row between">
       <div class="row">
-        <button id="runBtn" class="primary" type="button">立即运行一次</button>
-        <button id="cancelBtn" class="danger" type="button" hidden>取消运行</button>
-        <span id="runNote" class="hint"></span>
+        <h2>运行计划</h2>
+        <span id="nextRun" class="hint"></span>
       </div>
     </div>
 
     <div class="row between">
-      <label class="toggle"><input id="auto" type="checkbox"> 自动运行</label>
-      <span class="field">每隔 <input id="interval" type="number" min="1" max="168" step="1" inputmode="numeric"> 小时</span>
-      <span id="nextRun" class="hint"></span>
+      <label class="toggle"><input id="auto" disabled type="checkbox"> 自动运行</label>
+      <span class="field">每隔 <input id="interval" disabled type="number" min="1" max="168" step="1" inputmode="numeric"> 小时</span>
     </div>
 
     <details class="advanced">
-      <summary>高级设置</summary>
-      <fieldset id="settingsFieldset" style="border:0;padding:0;margin:0;min-width:0">
+      <summary>检测范围与模型设置</summary>
+      <fieldset id="settingsFieldset" disabled style="border:0;padding:0;margin:0;min-width:0">
         <div class="adv-grid">
           <label class="field adv-full">检测模式 <select id="mode"><option value="all">全量模型：刷新后检测全部候选</option><option value="target">指定模型：刷新后只找并检测这些模型</option></select></label>
           <div id="targetBox" class="adv-full target-box" hidden>
@@ -284,7 +305,7 @@
           </div>
           <label class="field">刷新/检测并发 <select id="concurrency"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
           <label class="field">每批模型数 <input id="chunkSize" type="number" min="2" max="32" step="1" inputmode="numeric"></label>
-          <label class="toggle"><input id="keepUnknown" type="checkbox"> 保留旧勾选里的未判定模型</label>
+          <label class="toggle"><input id="keepUnknown" type="checkbox"> 同时保留旧勾选里的未判定 / 跳过模型</label>
           <label class="toggle"><input id="includeOff" type="checkbox"> 包含已停用的供应商</label>
           <label class="field adv-full">限定供应商 <input id="providersFilter" type="text" placeholder="留空 = 全部；可用逗号或空格分隔多个 id" spellcheck="false" autocomplete="off"></label>
         </div>
@@ -293,7 +314,12 @@
 
     <div class="scope-line">
       <span id="scopeText" class="hint">正在读取供应商范围…</span>
-      <button id="saveBtn" type="button">保存设置</button>
+    </div>
+    <div class="row">
+      <button id="saveBtn" type="button" disabled>保存设置</button>
+      <button id="runBtn" class="primary" type="button" disabled>立即运行一次</button>
+      <button id="cancelBtn" class="danger" type="button" hidden>取消运行</button>
+      <span id="runNote" class="hint" role="status"></span>
     </div>
   </section>
 
@@ -356,7 +382,7 @@
 <script src="api-url.cjs"></script>
 <script>
 (() => {
-  const { readModelCatalog, resolveApiUrl } = window.ProviderHealthApi;
+  const { apiFetch, readModelCatalog } = window.ProviderHealthApi;
   const $ = (id) => document.getElementById(id);
   // 作为内嵌页时把内容高度告诉外层页面，避免出现双滚动条。
   const reportHeight = () => {
@@ -369,12 +395,15 @@
   const nf = new Intl.NumberFormat("zh-CN");
 
   const params = new URLSearchParams(location.search);
-  const theme = params.get("theme");
-  if (theme === "dark" || theme === "light") document.documentElement.dataset.theme = theme;
-  else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
+  const theme = String(params.get("theme") || "").toLowerCase();
+  const systemTheme = typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
+  document.documentElement.dataset.theme = theme === "dark" || theme === "light" ? theme : systemTheme;
 
-  // HTTP(S) 保持同源请求；file: 页面通过 Magpie 服务桥接定位 API。
-  const api = (path) => resolveApiUrl(path.startsWith("api/") ? "api/auto/" + path.slice(4) : path);
+  const autoFetch = (path, options) => apiFetch("api/auto/" + path, {
+    cache: "no-store", signal: AbortSignal.timeout(15000), ...options,
+  });
 
   const STATUS = {
     ok: ["完成", "good"], partial: ["部分可用", "warn"], no_valid: ["无可用模型", "bad"],
@@ -387,6 +416,9 @@
   let payload = null;
   let detailModels = new Map(); // `${runId}:${id}` -> {models, loading, error, at}
   let dirty = false;
+  let saving = false;
+  let online = false;
+  let settingsVersion = 0;
   let filter = "all";
   let search = "";
   let expandedId = null;
@@ -446,7 +478,7 @@
   }
 
   async function request(path, options) {
-    const res = await fetch(await api(path), { cache: "no-store", ...options });
+    const res = await autoFetch(path, options);
     let body = null;
     try { body = await res.json(); } catch { body = null; }
     if (!res.ok) {
@@ -459,7 +491,7 @@
 
   function currentRun() { return payload?.state?.run || null; }
   function currentLast() { return payload?.state?.last || null; }
-  function leader() { return payload?.leader !== false; }
+  function leader() { return online && payload?.leader === true; }
 
   function effectiveStatus(summary) {
     if (!summary) return ["pending", "muted"];
@@ -490,10 +522,7 @@
   }
 
   async function loadModelCatalog() {
-    const result = await readModelCatalog(
-      async () => fetch(await api("api/model-catalog"), { cache: "no-store" }),
-      modelCatalog,
-    );
+    const result = await readModelCatalog(() => autoFetch("model-catalog"), modelCatalog);
     modelCatalog = result.models;
     modelCatalogFailed = !result.ok;
     modelCatalogLoaded = true;
@@ -608,10 +637,7 @@
     const input = $("targetModels");
     input.value = replaceTargetToken(input.value, id);
     closeTargetSuggest();
-    if (!dirty) {
-      dirty = true;
-      updateSaveBtn();
-    }
+    if (!dirty) { dirty = true; renderControls(); }
     input.focus();
     try {
       const end = input.value.length;
@@ -667,7 +693,7 @@
   function updateSaveBtn() {
     const btn = $("saveBtn");
     btn.innerHTML = "保存设置" + (dirty ? '<span class="save-dot" aria-hidden="true"></span>' : "");
-    btn.disabled = !leader();
+    btn.disabled = !leader() || saving;
   }
 
   function applyLeader() {
@@ -683,9 +709,9 @@
       badge.textContent = "只读查看 · 另一实例负责调度";
       badge.className = "badge muted";
     }
-    $("settingsFieldset").disabled = !isLeader;
-    $("auto").disabled = !isLeader;
-    $("interval").disabled = !isLeader;
+    $("settingsFieldset").disabled = !isLeader || saving;
+    $("auto").disabled = !isLeader || saving;
+    $("interval").disabled = !isLeader || saving;
     updateSaveBtn();
   }
 
@@ -725,32 +751,20 @@
     const isLeader = leader();
     const runBtn = $("runBtn");
     const needTarget = scope && scope.mode === "target" && (!(scope.targetModels || []).length || !scope.matchedProviders);
-    runBtn.disabled = Boolean(run) || !isLeader || (scope && scope.providers === 0) || Boolean(needTarget);
+    runBtn.disabled = dirty || saving || Boolean(run) || !isLeader || (!scope || scope.providers === 0) || Boolean(needTarget);
     runBtn.textContent = run ? "运行中…" : "立即运行一次";
     $("cancelBtn").hidden = !run;
     $("cancelBtn").disabled = !run || !isLeader;
 
     if (!isLeader) $("runNote").textContent = "当前实例只读；请在负责调度的实例里操作。";
     else if (run) $("runNote").textContent = run.phase === "refresh" ? "正在刷新模型目录…" : run.mode === "target" ? "正在检测命中的指定模型…" : "正在逐个检测模型…";
+    else if (dirty) $("runNote").textContent = "有未保存的更改。请先保存设置，确认范围后再运行。";
     else if (scope && scope.mode === "target" && !(scope.targetModels || []).length) $("runNote").textContent = "指定模型模式：请先填写要筛选/检测的模型 ID 并保存设置。";
     else if (scope && scope.mode === "target" && !scope.matchedProviders) $("runNote").textContent = "当前启用供应商的目录里没有匹配的指定模型。";
     else if (scope && scope.providers === 0) $("runNote").textContent = "当前范围内没有可检测的供应商。";
     else $("runNote").textContent = "";
 
     const settings = payload?.state?.settings;
-    if (settings && !dirty) {
-      $("auto").checked = Boolean(settings.auto);
-      $("interval").value = settings.intervalHours;
-      $("concurrency").value = String(settings.concurrency);
-      $("chunkSize").value = settings.chunkSize;
-      $("keepUnknown").checked = Boolean(settings.keepUnknown);
-      $("includeOff").checked = Boolean(settings.includeOff);
-      $("providersFilter").value = (settings.providers || []).join(", ");
-      $("mode").value = settings.mode === "target" ? "target" : "all";
-      $("targetModels").value = (settings.targetModels || []).join(", ");
-      $("targetAddPicks").checked = settings.targetAddPicks !== false;
-      updateModeUI();
-    }
     renderScope(scope);
 
     const nextEl = $("nextRun");
@@ -841,7 +855,7 @@
 
   async function loadLogs(key) {
     try {
-      const data = await request("api/log?limit=80");
+      const data = await request("log?limit=80");
       const box = $("logBox");
       const lines = data.lines || [];
       if (lines.length) {
@@ -950,12 +964,12 @@
       rows.push(`<tr data-id="${esc(s.id)}" tabindex="0" role="button" aria-expanded="${isOpen}" class="${isOpen ? "expanded" : ""}">
         <td><div class="pname">${esc(s.name || s.id)}</div><div class="pid mono">${esc(s.id)}</div></td>
         <td><span class="badge ${st[1]}">${esc(st[0])}</span></td>
-        <td class="${cls(s.ok)} ${s.ok > 0 ? "ok" : "zero"}">${s.ok > 0 ? fmtInt(s.ok) : "–"}</td>
-        <td class="${cls(s.failed)} ${s.failed > 0 ? "fail" : "zero"}">${s.failed > 0 ? fmtInt(s.failed) : "–"}</td>
-        <td class="${cls(s.unknown)} ${s.unknown > 0 ? "unknown" : "zero"}">${s.unknown > 0 ? fmtInt(s.unknown) : "–"}</td>
-        <td class="${cls(s.skipped)} ${s.skipped > 0 ? "unknown" : "zero"}">${s.skipped > 0 ? fmtInt(s.skipped) : "–"}</td>
-        <td>${picks}</td>
-        <td class="num">${ms != null ? fmtDuration(ms) : "–"}</td>
+        <td data-label="可用" class="${cls(s.ok)} ${s.ok > 0 ? "ok" : "zero"}">${s.ok > 0 ? fmtInt(s.ok) : "–"}</td>
+        <td data-label="不可用" class="${cls(s.failed)} ${s.failed > 0 ? "fail" : "zero"}">${s.failed > 0 ? fmtInt(s.failed) : "–"}</td>
+        <td data-label="未判定" class="${cls(s.unknown)} ${s.unknown > 0 ? "unknown" : "zero"}">${s.unknown > 0 ? fmtInt(s.unknown) : "–"}</td>
+        <td data-label="跳过" class="${cls(s.skipped)} ${s.skipped > 0 ? "unknown" : "zero"}">${s.skipped > 0 ? fmtInt(s.skipped) : "–"}</td>
+        <td data-label="勾选">${picks}</td>
+        <td data-label="耗时" class="num">${ms != null ? fmtDuration(ms) : "–"}</td>
         <td><span class="chev" aria-hidden="true">▶</span></td>
       </tr>`);
       if (isOpen) {
@@ -979,7 +993,7 @@
     if (prev && prev.loading) return;
     detailModels.set(key, { ...(prev || {}), loading: true });
     try {
-      const data = await request(`api/provider?id=${encodeURIComponent(id)}&runId=${encodeURIComponent(runId)}`);
+      const data = await request(`provider?id=${encodeURIComponent(id)}&runId=${encodeURIComponent(runId)}`);
       detailModels.set(key, { models: data.models || [], loading: false, error: data.missing ? "结果文件已被清理" : "" });
     } catch (error) {
       detailModels.set(key, { ...(prev || {}), loading: false, error: error.message });
@@ -1022,7 +1036,10 @@
     if (pollBusy) return;
     pollBusy = true;
     try {
-      const next = await request("api/state");
+      const version = settingsVersion;
+      const next = await request("state");
+      if (version !== settingsVersion || saving) return;
+      online = true;
       const wasRunning = Boolean(currentRun());
       const settings = payload?.state?.settings;
       payload = next;
@@ -1038,12 +1055,13 @@
         renderProgress();
       }
     } catch (error) {
-      if (payload) {
-        $("leaderBadge").textContent = "服务未响应";
-        $("leaderBadge").className = "badge bad";
-      } else {
-        $("runNote").textContent = "连不上本地服务：" + error.message;
-      }
+      online = false;
+      applyLeader();
+      $("leaderBadge").textContent = "服务未响应";
+      $("leaderBadge").className = "badge bad";
+      $("runBtn").disabled = true;
+      $("cancelBtn").disabled = true;
+      $("runNote").textContent = "连不上本地服务，正在重试：" + error.message;
     } finally {
       pollBusy = false;
       schedule();
@@ -1073,12 +1091,17 @@
       targetAddPicks: $("targetAddPicks").checked,
       providers: parseProvidersFilter($("providersFilter").value),
     };
+    if (!leader() || saving) return;
+    saving = true;
+    settingsVersion++;
+    renderControls();
     try {
-      const res = await request("api/settings", {
+      const res = await request("settings", {
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
+      if (!res.settings || !res.scope) throw new Error("未收到保存确认，请刷新后重试。");
       dirty = false;
       if (payload && res.settings) payload.state.settings = res.settings;
       if (payload && res.scope) payload.scope = res.scope;
@@ -1091,13 +1114,17 @@
       toast("设置已保存");
     } catch (error) {
       toast("保存失败：" + error.message, true);
+    } finally {
+      settingsVersion++;
+      saving = false;
+      renderControls();
     }
   }
 
   async function startRun() {
     $("runBtn").disabled = true;
     try {
-      await request("api/run", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      await request("run", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
       expandedId = null;
       logLoadedFor = "";
       toast("已开始运行");
@@ -1111,7 +1138,7 @@
   async function cancelRun() {
     $("cancelBtn").disabled = true;
     try {
-      const res = await request("api/cancel", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+      const res = await request("cancel", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
       toast(res.ok ? "已请求取消" : (res.error || "当前没有运行中的任务"), !res.ok);
       await poll();
     } catch (error) {
@@ -1123,12 +1150,16 @@
   // ---- 事件绑定 ----
   $("runBtn").addEventListener("click", startRun);
   $("cancelBtn").addEventListener("click", cancelRun);
-  $("refreshBtn").addEventListener("click", () => { logLoadedFor = ""; poll(); });
+  $("refreshBtn").addEventListener("click", () => {
+    logLoadedFor = "";
+    loadModelCatalog();
+    poll();
+  });
   $("saveBtn").addEventListener("click", saveSettings);
 
   for (const id of ["auto", "interval", "mode", "targetModels", "targetAddPicks", "concurrency", "chunkSize", "keepUnknown", "includeOff", "providersFilter"]) {
     const markDirty = () => {
-      if (!dirty) { dirty = true; updateSaveBtn(); }
+      if (!dirty) { dirty = true; renderControls(); }
       if (id === "mode") updateModeUI();
     };
     $(id).addEventListener("input", markDirty);

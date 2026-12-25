@@ -1633,8 +1633,8 @@ test("前端静态检查（超时下拉与指定模型）：超时下拉 / 刷�
 
   const panelStart = html.indexOf('id="model-panel"');
   assert.notEqual(panelStart, -1, "index.html 应有 #model-panel");
-  const panelEnd = html.indexOf('<div class="modebar">', panelStart);
-  assert.notEqual(panelEnd, -1, "#model-panel 后面应有 .modebar 区块");
+  const panelEnd = html.indexOf('<section class="picker-block" aria-label="检测模式"', panelStart);
+  assert.notEqual(panelEnd, -1, "#model-panel 后面应有检测模式分区");
   const panel = html.slice(panelStart, panelEnd);
   assert.match(panel, /^id="model-panel"[^>]*hidden/, "#model-panel 初始应 hidden");
   for (const id of ["model-search", "model-all", "model-none", "model-count", "model-list"]) {
@@ -1660,7 +1660,7 @@ test("前端静态检查（超时下拉与指定模型）：超时下拉 / 刷�
     "已指定 ",
     "将检测指定的 ",
     "刷新中…",
-    "指定模型 ",
+    '"指定 " + models.length + " 个模型"',
     "modelFilter.length",
     "非文本 · 跳过",
     "向量",

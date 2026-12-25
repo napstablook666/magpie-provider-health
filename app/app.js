@@ -79,6 +79,14 @@
   const tabAuto = $("tab-auto");
   const panelAuto = $("panel-auto");
   const autoFrame = $("auto-frame");
+  const workspaceNav = $("workspace-nav");
+  const workspaceLinks = Array.from(workspaceNav.querySelectorAll(".workspace-link[data-view]"));
+  const picker = $("picker");
+  const providerSearch = $("provider-search");
+  const providerFilter = $("provider-filter");
+  const sub = $("sub");
+  const pickerBlocks = Array.from(picker.querySelectorAll(".picker-block"));
+  const resultsView = $("results-view");
 
   // 检测记录（历史）
   const histListView = $("history-list-view");
@@ -120,6 +128,15 @@
   const detailSearchbar = $("detail-searchbar");
   const detailSearchInput = $("detail-search");
   const detailSearchClear = $("detail-search-clear");
+  // 本次结果批量操作条与轻提示
+  const resultBar = $("result-bar");
+  const resultSelected = $("result-selected");
+  const resultSelectAll = $("result-select-all");
+  const resultCopyIds = $("result-copy-ids");
+  const resultClearSelect = $("result-clear-select");
+  const resultBulkDisable = $("result-bulk-disable");
+  const resultBulkRemove = $("result-bulk-remove");
+  const toastEl = $("toast");
 
   // 状态 → 视觉分类；口径与后端 summarizeResults 一致。
   const CLASS = {
@@ -370,6 +387,11 @@
 
   // ---- 运行时状态 ----
   let pollTimer = null;
+  let retryDelay = 0;
+  let initializing = true;
+  let starting = false;
+  let providerRevision = 0;
+  let catalogUnavailable = false;
   let lastJob = null;
   let sawRunning = false; // 是否观察到 running=true（用来判断一次检测何时结束）
   let awaitingFinish = false; // 本次点击启动过检测，等它结束
@@ -377,7 +399,6 @@
   let providers = []; // [{ id, name, off, modelCount, models: [{ id, kind }] }]
   let knownIds = new Set(); // 上一次已知的供应商 id（用于刷新时保留选中项）
   let selectedIds = new Set();
-  let providerError = "";
   // 检测粒度：页面默认「逐个检测所选模型」；快速模式只测 1 个代表模型。
   let checkMode = "selected";
   // 服务端默认超时（/api/providers 的 defaultTimeoutMs）与是否已被用户手动改过
@@ -424,9 +445,13 @@
   let runSearch = ""; // 「本次结果」的搜索串（与 runFilter 叠加）
   let runExpanded = new Set(); // 本次结果里展开过的行（供应商行 p:id，模型行 p:id::m:model）
   let detailExpanded = new Set(); // 详情视图里展开过的行
+  let runSelected = new Set(); // 本次结果页勾选待管理的供应商 id
+  let lastRunShown = []; // 当前筛选 / 搜索后可见的结果，供「全选」与批量操作条使用
+  let bulkAction = ""; // 移除、启用、禁用共用一把锁，避免交叉写入。
+  let toastTimer = null;
   let fallbackJobs = new Map(); // 指定模型未通过后的「补测全部模型」任务：providerId → 任务状态
   let fallbackPollTimer = null;
-  let fallbackStartBusy = false;
+  let fallbackStarting = new Set(); // 正在提交启动请求的供应商，防止同一供应商重复发起
 
   // 二次点击确认（删除 / 清空），避免使用被沙箱拦截的 confirm
   const armed = { key: "", btn: null, timer: null, restore: null };
@@ -480,6 +505,7 @@
   // 状态文案：始终显示在 #settings-status，.saving / .saved / .error 控制小圆点颜色。
   function setSettingsStatus(text, cls) {
     settingsStatus.textContent = text;
+    $("settings-retry").hidden = cls !== "error";
     settingsStatus.classList.remove("saving", "saved", "error");
     if (cls) settingsStatus.classList.add(cls);
   }
@@ -530,13 +556,14 @@
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(currentSettingsPayload()),
+        signal: AbortSignal.timeout(10000),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error((body && (body.message || body.error)) || "HTTP " + res.status);
       }
-      const body = await res.json().catch(() => ({}));
-      const saved = body && body.settings && typeof body.settings === "object" ? body.settings : null;
+      const { settings: saved } = await res.json();
+      if (!saved) throw new Error("未收到保存确认");
       if (saved && typeof saved.updatedAt === "string" && saved.updatedAt) settingsUpdatedAt = saved.updatedAt;
       const okText = typeof opts.okText === "string" && opts.okText ? opts.okText : pendingSaveOkText;
       pendingSaveOkText = "";
@@ -551,10 +578,7 @@
       setSettingsStatus("保存设置失败：" + errText(e), "error");
     } finally {
       settingsSaving = false;
-      if (settingsDirty) {
-        settingsDirty = false;
-        saveSettings();
-      }
+      if (settingsDirty && !isRunning()) saveSettings();
     }
   }
 
@@ -607,7 +631,7 @@
   }
 
   async function fetchSettings() {
-    const res = await apiFetch("api/settings", { cache: "no-store" });
+    const res = await apiFetch("api/settings", { cache: "no-store", signal: AbortSignal.timeout(10000) });
     if (!res.ok) throw new Error("HTTP " + res.status);
     const body = await res.json();
     return body && body.settings && typeof body.settings === "object" ? body.settings : null;
@@ -798,6 +822,8 @@
     const tokens = Array.isArray(opts.tokens) ? opts.tokens : [];
     const searching = tokens.length > 0;
     const frag = document.createDocumentFragment();
+    const selectable = !!opts.selectable;
+    const selected = opts.selected instanceof Set ? opts.selected : new Set();
 
     for (const r of Array.isArray(results) ? results : []) {
       const key = "p:" + String(r.id || "");
@@ -820,6 +846,20 @@
 
       const tdExp = document.createElement("td");
       tdExp.className = "c-exp";
+      if (selectable && r.id) {
+        const check = document.createElement("input");
+        check.type = "checkbox";
+        check.className = "row-check";
+        check.checked = selected.has(r.id);
+        check.setAttribute("aria-label", "选择供应商 " + (r.name || r.id));
+        check.title = "选择该供应商";
+        check.addEventListener("change", () => {
+          if (check.checked) selected.add(r.id);
+          else selected.delete(r.id);
+          if (typeof opts.onSelectionChange === "function") opts.onSelectionChange(r.id, check.checked);
+        });
+        tdExp.appendChild(check);
+      }
 
       // 展开后要一起显示 / 隐藏的行：模型子行、模型级 attempts 子行，或旧记录的供应商级 attempts 子行。
       const panel = [];
@@ -892,6 +932,8 @@
         n.textContent = nameText;
         i.textContent = idText;
       }
+      makeCopyable(n, nameText, "供应商名称");
+      makeCopyable(i, idText, "供应商 ID");
       tdName.append(n, i);
 
       const tdModel = document.createElement("td");
@@ -932,12 +974,28 @@
       detailText.textContent = detail || "—";
       tdDetail.appendChild(detailText);
       tdDetail.title = detail;
-      if (opts.allowFallback) {
-        const action = fallbackActionFor(r);
+      const providerDisabled = providerIsOff(r.id);
+      if (opts.allowFallback && !providerDisabled) {
+        const action = fallbackActionFor(r, opts.canManage);
         if (action) {
           tdDetail.classList.add("has-fallback");
           tdDetail.appendChild(action);
         }
+      }
+      if (opts.canManage && r.id) {
+        const manage = document.createElement("div");
+        manage.className = "row-manage";
+        manage.appendChild(providerToggleButton(r.id, providerDisabled));
+        const rm = document.createElement("button");
+        rm.type = "button";
+        rm.className = "mini danger";
+        rm.dataset.label = "移除供应商";
+        rm.textContent = rm.dataset.label;
+        rm.title = "从 providers.json 移除该供应商";
+        rm.addEventListener("click", (e) => onResultRemoveClick(r.id, e.currentTarget));
+        manage.appendChild(rm);
+        tdDetail.classList.add("has-fallback");
+        tdDetail.appendChild(manage);
       }
       tr.append(tdExp, tdName, tdModel, tdStatus, tdLatency, tdDetail);
       frag.appendChild(tr);
@@ -995,17 +1053,48 @@
   const detailChips = { total: dTotal, ok: dOk, partial: dPartial, bad: dBad, idle: dIdle };
 
   // ---- 检测范围面板 ----
-  // 供应商超过这个数量时 chips 默认折叠成约 2 行，用「展开全部 N 个 / 收起」切换。
+  // 折叠时只挂载前 8 项，避免键盘焦点落到裁掉的行上。筛选时显示全部命中项。
   const PICKER_COLLAPSE_THRESHOLD = 8;
+
+  function filteredProviders() {
+    const query = providerSearch.value.trim().toLowerCase();
+    const filter = providerFilter.value;
+    if (!query && filter === "all") return providers;
+    return providers.filter((p) => {
+      if (filter === "enabled" && p.off) return false;
+      if (filter === "off" && !p.off) return false;
+      if (filter === "picked" && !selectedIds.has(p.id)) return false;
+      if (filter === "unpicked" && selectedIds.has(p.id)) return false;
+      return p.name.toLowerCase().includes(query) || p.id.toLowerCase().includes(query);
+    });
+  }
   // 已选模型超过这个数量时，常驻的已选模型列表默认折叠成约 2 行。
   const MSEL_COLLAPSE_THRESHOLD = 10;
 
   function renderPicker() {
+    renderProviderList();
+    updatePickerMeta();
+    updateQuickButtons();
+    syncModeButtons();
+    syncProviderPickerState();
+    renderModelList();
+  }
+
+  function renderProviderList() {
     const frag = document.createDocumentFragment();
     const running = isRunning();
-    // 已指定模型时本次检测只测这些模型：供应商勾选被忽略，chips 整体弱化并禁用。
     const forced = modelsOverrideProviders();
-    for (const p of providers) {
+    const matches = filteredProviders();
+    const filtered = matches !== providers;
+    const collapsible = providers.length > PICKER_COLLAPSE_THRESHOLD && !filtered;
+    const collapsed = collapsible && !pickerExpanded;
+    const visible = collapsed ? matches.slice(0, PICKER_COLLAPSE_THRESHOLD) : matches;
+    $("provider-match").hidden = !filtered;
+    $("provider-matches").textContent = matches.length ? "匹配 " + matches.length + " 个供应商" : "没有匹配的供应商";
+    pickAll.textContent = filtered ? "加选匹配" : "全选";
+    pickOn.textContent = filtered ? "仅选匹配" : "仅启用";
+    pickNone.textContent = filtered ? "取消匹配项" : "清空";
+    for (const p of visible) {
       const label = document.createElement("label");
       label.className = "pchip" + (selectedIds.has(p.id) ? " on" : "") + (p.off ? " off" : "");
       label.title = p.id;
@@ -1019,6 +1108,7 @@
         if (box.checked) selectedIds.add(p.id);
         else selectedIds.delete(p.id);
         label.classList.toggle("on", box.checked);
+        if (["picked", "unpicked"].includes(providerFilter.value)) renderProviderList();
         onProvidersChanged();
       });
 
@@ -1026,34 +1116,26 @@
       name.className = "pchip-name";
       name.textContent = p.name || p.id;
 
-      label.append(box, name);
-      if (p.off) {
-        const off = document.createElement("span");
-        off.className = "pchip-off";
-        off.textContent = "已停用";
-        label.appendChild(off);
-      }
+      const info = document.createElement("span");
+      info.className = "provider-info";
+      const id = document.createElement("span");
+      id.className = "provider-id";
+      id.textContent = p.name === p.id ? "" : p.id;
+      info.append(name, id);
+      const count = document.createElement("span");
+      count.className = p.off ? "pchip-off" : "provider-models";
+      count.textContent = p.off ? "已停用" : p.modelCount == null ? "未知" : p.modelCount + " 模型";
+      label.title = p.name + " · " + p.id;
+      label.append(box, info, count);
       frag.appendChild(label);
     }
     pickerList.replaceChildren(frag);
 
-    // 供应商很多时默认只显示约 2 行（.picker-list.collapsed），用「展开全部 N 个 / 收起」切换。
-    const collapsible = providers.length > PICKER_COLLAPSE_THRESHOLD;
-    pickerList.classList.toggle("collapsed", collapsible && !pickerExpanded);
+    pickerList.classList.toggle("collapsed", collapsed);
     pickerToggle.hidden = !collapsible;
     pickerToggle.setAttribute("aria-expanded", String(collapsible && pickerExpanded));
     pickerToggle.textContent = collapsible && pickerExpanded ? "收起" : "展开全部 " + providers.length + " 个";
 
-    if (!providers.length) {
-      pickerHint.hidden = false;
-      pickerHint.textContent =
-        providerError || "没有读到供应商列表（providers.json 里没有供应商，或暂时读不到）；仍可直接点击「一键检测」检测全部供应商。";
-    }
-    updatePickerMeta();
-    updateQuickButtons();
-    syncModeButtons();
-    syncProviderPickerState(running);
-    renderModelList();
   }
 
   function updatePickerMeta() {
@@ -1061,13 +1143,17 @@
     const picked = selectedIds.size;
     pickCount.textContent = "已选 " + picked + " / 共 " + total;
     updateModeHint();
-    if (!total) return; // 空列表的提示由 renderPicker 负责
-    if (picked === 0 && !modelsOverrideProviders()) {
+    if (!total) {
       pickerHint.hidden = false;
-      pickerHint.textContent = "请至少选择一个供应商。";
-    } else if (modelNote) {
+      pickerHint.textContent = modelNote || "未读取到供应商，请检查配置后刷新模型。";
+      return;
+    }
+    if (modelNote) {
       pickerHint.hidden = false;
       pickerHint.textContent = modelNote;
+    } else if (picked === 0 && !modelsOverrideProviders()) {
+      pickerHint.hidden = false;
+      pickerHint.textContent = "请至少选择一个供应商。";
     } else {
       pickerHint.hidden = true;
       pickerHint.textContent = "";
@@ -1148,6 +1234,9 @@
 
   // 有效的已选模型键：仍在「当前范围」的模型列表里，顺序 = providers.json + 网关顺序。
   function effectiveModelKeys() {
+    if (!selectedModels.size) return [];
+    // 网关暂不可读不等于勾选失效；保留键，允许用户主动移除或刷新后重试。
+    if (catalogUnavailable) return [...selectedModels];
     const out = [];
     for (const { models } of scopedModelEntries()) {
       for (const m of models) {
@@ -1161,6 +1250,7 @@
 
   // 剔除失效的模型勾选：切换范围（如从「不限」切到「启用的供应商」）、模型从网关消失、供应商消失都会清掉对应项。
   function pruneSelectedModels() {
+    if (!selectedModels.size || catalogUnavailable) return;
     const alive = new Set();
     for (const { models } of scopedModelEntries()) {
       for (const m of models) {
@@ -1469,7 +1559,7 @@
     syncModelScopeButtons(running);
     modelCount.textContent = keys.length
       ? "已选 " + keys.length + " 个模型 · " + (modelScope === "enabled" ? "仅启用的供应商" : "不限供应商")
-      : "未指定：将检测所选供应商的全部已勾选模型";
+      : "未指定模型时，按所选供应商和检测模式执行。";
     modelSearchInput.disabled = running;
     if (running) closeModelSuggest();
     modelAll.disabled = running;
@@ -1568,7 +1658,7 @@
     renderModelList();
     syncProviderPickerState();
     syncModeButtons();
-    updateModeHint();
+    updateQuickButtons();
     syncRunButton();
     updatePickerMeta();
     scheduleSaveSettings();
@@ -1591,6 +1681,8 @@
     for (const box of pickerList.querySelectorAll("input[type=checkbox]")) {
       box.disabled = running || forced;
     }
+    $("scope-warning").hidden = !forced;
+    $("use-providers").disabled = running;
     if (forced) {
       pickNote.hidden = false;
       pickNote.textContent =
@@ -1638,44 +1730,43 @@
     scheduleSaveSettings();
   }
 
-  // 预估请求量：按 /api/providers 给出的 modelCount 累加；拿不到时给通用文案。
   function updateModeHint() {
     const pickedModels = effectiveModelKeys();
+    const timeout = " · 单次超时 " + secondsLabel(Number(timeoutSelect.value) || defaultTimeoutMs);
     if (pickedModels.length) {
       const providersHit = new Set(pickedModels.map((key) => key.split("/")[0]));
       const scopeText = modelScope === "enabled" ? "仅启用的供应商" : "不限供应商";
       modeHint.textContent =
         "将检测指定的 " + pickedModels.length + " 个模型（来自 " + providersHit.size + " 个供应商 · " + scopeText + "）";
+      sub.textContent = "仅检测指定的 " + pickedModels.length + " 个模型 · " + providersHit.size + " 个供应商" + timeout;
       return;
     }
     const picked = providers.filter((p) => selectedIds.has(p.id));
-    const count = picked.length;
-    if (checkMode === "representative") {
-      modeHint.textContent = count
-        ? "每个供应商只测 1 个代表模型（约 " + count + " 次请求）"
-        : "每个供应商只测 1 个代表模型（1 次请求起）";
-      return;
-    }
-    const known = picked.filter((p) => !p.off && Number.isFinite(p.modelCount));
-    const unknown = picked.filter((p) => !p.off && !Number.isFinite(p.modelCount));
-    const sum = known.reduce((n, p) => n + p.modelCount, 0);
-    if (!count) {
-      modeHint.textContent = "将逐个检测每个供应商已勾选的模型（非文本模型会自动跳过）";
-    } else if (!unknown.length) {
-      // modelCount 是网关可见模型数，含生图 / 语音等非文本模型（探测时会跳过），所以这是上界。
-      modeHint.textContent =
-        "将逐个检测 " + count + " 个供应商已勾选的 " + sum + " 个模型（生图 / 语音等非文本模型会自动跳过）";
+    const enabled = picked.filter((p) => !p.off);
+    const skipped = picked.length - enabled.length;
+    const quick = checkMode === "representative";
+    sub.textContent = !providers.length ? "请刷新供应商和模型列表" : !picked.length ? "请选择供应商或指定模型" :
+      (quick ? "快速检测" : "逐个检测") + " · 已选 " + picked.length + " 个供应商" + (skipped ? "（跳过 " + skipped + " 个停用项）" : "") + timeout;
+    if (!enabled.length) {
+      modeHint.textContent = picked.length ? "所选供应商均已停用，检测时将全部跳过。" : "可按供应商检测，也可以直接指定模型。";
+    } else if (quick) {
+      modeHint.textContent = "每个供应商只测 1 个代表模型，最多检测 " + enabled.length + " 个模型。";
     } else {
-      modeHint.textContent =
-        "将逐个检测 " + count + " 个供应商已勾选的模型（已读到 " + sum + " 个，其余供应商的模型数暂不可知；非文本模型会跳过）";
+      const known = enabled.filter((p) => Number.isFinite(p.modelCount));
+      const sum = known.reduce((n, p) => n + p.models.filter((m) => m.kind !== "nontext").length, 0);
+      modeHint.textContent = known.length === enabled.length
+        ? "将逐个检测 " + enabled.length + " 个已启用供应商的 " + sum + " 个模型，跳过生图、语音等非文本模型。"
+        : "将逐个检测已勾选的模型，部分供应商的模型数量暂不可知。";
     }
   }
 
   function updateQuickButtons() {
     const running = isRunning();
-    pickAll.disabled = running || !providers.length;
-    pickNone.disabled = running || !providers.length;
-    pickOn.disabled = running || !providers.some((p) => !p.off);
+    const matches = filteredProviders();
+    const locked = running || modelsOverrideProviders() || !matches.length;
+    pickAll.disabled = locked;
+    pickNone.disabled = locked;
+    pickOn.disabled = locked || (matches === providers && !providers.some((p) => !p.off));
     refreshModels.disabled = running || refreshingModels;
     refreshModels.textContent = refreshingModels ? "刷新中…" : "刷新模型";
   }
@@ -1683,6 +1774,7 @@
   function syncPickerDisabled(running) {
     timeoutSelect.disabled = running;
     settingsReset.disabled = running;
+    $("settings-retry").disabled = running;
     updateQuickButtons();
     syncModeButtons();
     syncProviderPickerState(running);
@@ -1704,6 +1796,12 @@
   }
 
   function syncMainRunButton() {
+    if (initializing || starting || (awaitingFinish && !isRunning())) {
+      runBtn.disabled = true;
+      runBtn.classList.toggle("busy", !initializing);
+      runBtn.textContent = initializing ? "等待服务" : starting ? "正在启动…" : "正在获取进度…";
+      return;
+    }
     if (isRunning()) {
       runBtn.disabled = false;
       runBtn.classList.add("busy");
@@ -1711,16 +1809,21 @@
       return;
     }
     runBtn.classList.remove("busy");
+    if (bulkAction) {
+      runBtn.disabled = true;
+      runBtn.textContent = "正在" + bulkAction + "供应商…";
+      return;
+    }
+    if (!providers.length || refreshingModels) {
+      runBtn.disabled = true;
+      runBtn.textContent = refreshingModels ? "刷新中…" : "暂无供应商";
+      return;
+    }
     // 指定了模型：只测这些模型（忽略供应商勾选），按钮直接给出模型数量。
     const chosenModels = effectiveModelKeys();
     if (chosenModels.length) {
       runBtn.disabled = false;
       runBtn.textContent = "检测 " + chosenModels.length + " 个模型";
-      return;
-    }
-    if (!providers.length) {
-      runBtn.disabled = false;
-      runBtn.textContent = "一键检测";
       return;
     }
     const picked = selectedIds.size;
@@ -1751,12 +1854,16 @@
     knownIds = new Set(list.map((p) => p.id));
     providers = list;
     selectedIds = next;
-    providerError = "";
     if (meta && typeof meta === "object") {
       if (Number.isInteger(meta.defaultTimeoutMs)) defaultTimeoutMs = meta.defaultTimeoutMs;
       if (typeof meta.magpieVersion === "string") magpieVersion = meta.magpieVersion;
     }
+    catalogUnavailable = !list.length || list.some((p) => p.modelCount == null);
+    const before = selectedModels.size;
     pruneSelectedModels();
+    modelNote = catalogUnavailable && list.length
+      ? "读取不到网关模型，已保留原有勾选。请检查网关后刷新模型。"
+      : before > selectedModels.size ? "有 " + (before - selectedModels.size) + " 个指定模型已不在范围内，请核对检测范围。" : "";
     syncTimeoutOptions();
     renderPicker();
     syncRunButton();
@@ -1765,7 +1872,7 @@
       settingsReady = true;
       showRestoredSettingsStatus(saved);
     } else if (!settingsReady && !pendingSettings) {
-      // 没有待恢复的设置（读取失败 / 服务端返回空）：静默使用默认值，状态保持默认文案。
+      // 服务端尚无设置，使用默认值。
       settingsReady = true;
     }
     // 版本号 / 超时默认值可能变了：重画一次页脚（有结果时）。
@@ -1773,10 +1880,11 @@
   }
 
   async function fetchProviders() {
-    const res = await apiFetch("api/providers", { cache: "no-store" });
+    const res = await apiFetch("api/providers", { cache: "no-store", signal: AbortSignal.timeout(defaultTimeoutMs + 5000) });
     if (!res.ok) throw new Error("HTTP " + res.status);
     const body = await res.json();
-    const list = Array.isArray(body && body.providers) ? body.providers : [];
+    if (!Array.isArray(body?.providers)) throw new Error("供应商列表格式无效");
+    const list = body.providers;
     const mapped = list
       .filter((p) => p && typeof p.id === "string" && p.id)
       .map((p) => ({
@@ -1805,11 +1913,14 @@
 
   // 检测结束后刷新一次供应商列表（保留仍然存在的选中项）。
   async function refreshProviders() {
+    const revision = ++providerRevision;
     try {
       const fresh = await fetchProviders();
-      applyProviders(fresh.providers, fresh);
-    } catch {
-      // 刷新失败就沿用现有列表，不打扰用户。
+      if (revision === providerRevision) applyProviders(fresh.providers, fresh);
+    } catch (error) {
+      if (revision !== providerRevision) return;
+      modelNote = "供应商列表更新失败，请刷新模型：" + errText(error);
+      updatePickerMeta();
     }
   }
 
@@ -1818,20 +1929,14 @@
   async function onRefreshModelsClick() {
     if (isRunning() || refreshingModels) return;
     refreshingModels = true;
-    modelNote = "";
+    syncRunButton();
     updateQuickButtons();
     try {
-      const fresh = await fetchProviders();
-      applyProviders(fresh.providers, fresh);
-      modelNote = "";
-    } catch (e) {
-      // 刷新失败不阻塞使用：给一句温和提示，继续用当前列表。
-      modelNote = "刷新模型失败：" + errText(e) + "（仍可用当前列表检测）";
+      await refreshProviders();
     } finally {
       refreshingModels = false;
       updateQuickButtons();
-      updatePickerMeta();
-      renderModelList();
+      syncRunButton();
       loadModelCatalog();
     }
   }
@@ -1841,13 +1946,14 @@
     return mode === "representative" ? MODE_LABEL.representative : MODE_LABEL.selected;
   }
 
-  function scopeText(item) {
+  function scopeText(item, includeMode = true) {
     const mode = item && (item.mode === "selected" || item.mode === "representative") ? item.mode : "";
-    const suffix = mode ? " · " + (mode === "selected" ? "逐个模型" : "快速") : "";
+    const suffix = includeMode && mode ? " · " + (mode === "selected" ? "逐个模型" : "快速") : "";
     // 指定模型检测：范围文案优先说明指定了多少个模型。
     const models = item && Array.isArray(item.modelFilter) ? item.modelFilter : [];
     if (models.length) return "指定 " + models.length + " 个模型" + suffix;
-    if (item && item.scope === "selected") {
+    // 实时状态只有 selected；历史记录还带有 scope。
+    if (item && (item.scope === "selected" || (!item.scope && item.selected?.length))) {
       const n = Array.isArray(item.selected) ? item.selected.length : 0;
       return "指定 " + n + " 个供应商" + suffix;
     }
@@ -1870,6 +1976,10 @@
     lastJob = job;
     const results = Array.isArray(job.results) ? job.results : [];
     const running = !!job.running;
+    $("run-count").textContent = running ? "检测中" : results.length ? String(results.length) : "";
+    $("run-summary").textContent = running || results.length
+      ? [scopeText(job), running ? "检测中" : fmtShortDateTime(job.finishedAt)].filter(Boolean).join(" · ")
+      : "";
 
     // 检测由「运行中」变为「已结束」：刷新供应商列表与历史列表。
     if (!running && (sawRunning || awaitingFinish)) {
@@ -1880,6 +1990,7 @@
       sawRunning = true;
     }
 
+    if (running) runSelected.clear();
     syncPickerDisabled(running);
     syncRunButton();
 
@@ -1896,10 +2007,12 @@
       runSearchbar.hidden = true;
       progress.hidden = true;
       tbl.hidden = true;
+      lastRunShown = [];
+      syncResultBar(lastRunShown, running);
       filterEmpty.hidden = true;
       filterEmptyText.textContent = "";
       empty.hidden = false;
-      empty.textContent = running ? "正在读取供应商与模型列表…" : "还没有检测结果。点击右上角「一键检测」开始。";
+      empty.textContent = running ? "正在读取供应商与模型列表…" : job.error ? "本次检测未产生结果，请检查上方提示后重试。" : "还没有检测结果。选择检测范围后，点击右上角开始检测。";
       // 没有结果时页脚只留 magpie 版本，方便排查兼容问题（未知时不显示）。
       foot.textContent = running ? "" : versionNote();
       return;
@@ -1957,32 +2070,10 @@
     if (fb) fb.removing = true;
     renderFallbackPanel();
     refreshRunView();
-    try {
-      const res = await apiFetch("api/provider/remove", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ id: providerId }),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.message || body.error || "HTTP " + res.status);
-      if (fb) {
-        fb.removing = false;
-        fb.removed = true;
-        fb.removeMode = body.mode || "removed";
-        fb.backup = body.backup || "";
-        fb.error = "";
-      }
-      try {
-        await refreshProviders();
-      } catch {
-        // 刷新失败不影响移除结果展示。
-      }
-      loadModelCatalog();
-    } catch (e) {
-      if (fb) {
-        fb.removing = false;
-        fb.error = "移除失败：" + errText(e);
-      }
+    const { failed } = await removeProviders([providerId]);
+    if (fb && failed.length) {
+      fb.removing = false;
+      fb.error = "移除失败：" + failed[0].message;
     }
     renderFallbackPanel();
     refreshRunView();
@@ -2031,8 +2122,10 @@
   }
 
   async function startFallback(providerId, providerName) {
-    if (fallbackStartBusy) return;
-    fallbackStartBusy = true;
+    if (fallbackStarting.has(providerId)) return;
+    const existing = fallbackJobs.get(providerId);
+    if (existing && existing.running) return;
+    fallbackStarting.add(providerId);
     const old = fallbackJobs.get(providerId) || {};
     const fb = {
       providerId,
@@ -2069,13 +2162,253 @@
       fb.finished = true;
       fb.error = errText(e);
     } finally {
-      fallbackStartBusy = false;
+      fallbackStarting.delete(providerId);
     }
     renderFallbackPanel();
     refreshRunView();
   }
 
-  function fallbackActionFor(r) {
+  // ---- 本次结果：复制、多选与供应商批量管理 ----
+  function showToast(message, isError) {
+    if (!toastEl) return;
+    if (toastTimer) clearTimeout(toastTimer);
+    toastEl.textContent = message;
+    toastEl.classList.toggle("error", !!isError);
+    toastEl.classList.toggle("good", !isError);
+    toastEl.hidden = false;
+    toastTimer = setTimeout(() => {
+      toastEl.hidden = true;
+      toastTimer = null;
+    }, isError ? 5200 : 2400);
+  }
+
+  function legacyCopyText(text) {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    ta.style.pointerEvents = "none";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch {
+      ok = false;
+    }
+    ta.remove();
+    return ok;
+  }
+
+  async function copyText(text) {
+    const value = String(text == null ? "" : text);
+    if (!value) return false;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(value);
+        return true;
+      }
+    } catch {
+      // 权限或安全上下文限制：走旧式复制兜底。
+    }
+    return legacyCopyText(value);
+  }
+
+  function makeCopyable(el, value, kind) {
+    const text = String(value == null ? "" : value);
+    el.classList.add("copyable");
+    el.title = "点击复制" + kind;
+    el.setAttribute("role", "button");
+    el.tabIndex = 0;
+    const trigger = async (e) => {
+      if (e) e.stopPropagation();
+      const ok = await copyText(text);
+      showToast(ok ? "已复制" + kind + "：" + text : "复制失败，请手动选择复制", !ok);
+    };
+    el.addEventListener("click", trigger);
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        trigger(e);
+      }
+    });
+    return el;
+  }
+
+  function providerIsOff(id) {
+    const known = providers.find((p) => p && p.id === id);
+    if (known) return !!known.off;
+    const row = lastJob && Array.isArray(lastJob.results) ? lastJob.results.find((r) => r && r.id === id) : null;
+    return !!(row && row.off);
+  }
+  function syncResultBar(shown, running) {
+    const list = Array.isArray(shown) ? shown : [];
+    // 管理指令只作用于当前可见结果，筛选或搜索后移除隐藏选择并撤销上一次确认。
+    const ids = list.map((r) => r.id).filter(Boolean);
+    const visibleIds = new Set(ids);
+    for (const id of runSelected) {
+      if (!visibleIds.has(id)) runSelected.delete(id);
+    }
+    if (isArmed("runbulk") || isArmed("runbulkoff")) disarmConfirm();
+    const visible = !running && ids.length > 0;
+    resultBar.hidden = !visible;
+    if (!visible) return;
+    const count = runSelected.size;
+    const allShown = count === ids.length;
+    resultSelected.textContent = "已选 " + count + " / 当前 " + ids.length + " 个";
+    resultSelectAll.textContent = allShown ? "取消全选" : "全选当前";
+    resultSelectAll.disabled = ids.length === 0;
+    resultCopyIds.disabled = count === 0;
+    resultClearSelect.disabled = count === 0;
+    const selectedAll = [...runSelected];
+    const targetOff = !count || !selectedAll.every((id) => providerIsOff(id));
+    resultBulkRemove.disabled = count === 0 || !!bulkAction;
+    resultBulkDisable.disabled = resultBulkRemove.disabled;
+    resultBulkRemove.dataset.label = "移除所选 (" + count + ")";
+    resultBulkDisable.dataset.label = (targetOff ? "禁用所选 (" : "启用所选 (") + count + ")";
+    resultBulkRemove.textContent = bulkAction === "移除" ? "移除中…" : resultBulkRemove.dataset.label;
+    resultBulkDisable.textContent = bulkAction && bulkAction !== "移除" ? bulkAction + "中…" : resultBulkDisable.dataset.label;
+  }
+
+  async function setProvidersOff(ids, off) {
+    const unique = [...new Set((Array.isArray(ids) ? ids : []).map((x) => String(x || "").trim()).filter(Boolean))];
+    const changed = [];
+    const failed = [];
+    for (const id of unique) {
+      try {
+        const res = await apiFetch("api/provider/disable", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id, off: !!off }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          failed.push({ id, message: body.message || body.error || "HTTP " + res.status });
+          continue;
+        }
+        changed.push(id);
+        const nextOff = body.off === true;
+        providers = providers.map((p) => (p && p.id === id ? { ...p, off: nextOff } : p));
+        if (lastJob && Array.isArray(lastJob.results)) {
+          const row = lastJob.results.find((r) => r && r.id === id);
+          if (row) row.off = nextOff;
+        }
+      } catch (e) {
+        failed.push({ id, message: errText(e) });
+      }
+    }
+    if (changed.length) {
+      await refreshProviders();
+      loadModelCatalog();
+      if (lastJob) render(lastJob);
+      renderFallbackPanel();
+    }
+    if (failed.length) {
+      showToast(
+        (changed.length ? (off ? "已禁用 " : "已启用 ") + changed.length + " 个，" : "") +
+          failed.length + (off ? " 个禁用失败：" : " 个启用失败：") +
+          failed.map((f) => f.id + "（" + f.message + "）").join("；"),
+        true,
+      );
+    } else if (changed.length) {
+      showToast((off ? "已禁用 " : "已启用 ") + changed.length + " 个供应商", false);
+    }
+    return { changed, failed };
+  }
+
+  function providerToggleButton(id, off) {
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "mini";
+    toggle.dataset.label = off ? "启用供应商" : "禁用供应商";
+    toggle.textContent = toggle.dataset.label;
+    toggle.title = off ? "取消停用标记，重新启用该供应商" : "在 providers.json 中标记停用，后续检测跳过该供应商";
+    toggle.addEventListener("click", () => onResultToggleOffClick(id, !off, toggle));
+    return toggle;
+  }
+
+  async function onResultToggleOffClick(providerId, targetOff, btn) {
+    if (!providerId || !btn) return;
+    const label = targetOff ? "禁用供应商" : "启用供应商";
+    btn.disabled = true;
+    btn.textContent = targetOff ? "禁用中…" : "启用中…";
+    const out = await setProvidersOff([providerId], targetOff);
+    if (out.failed.length && btn.isConnected) {
+      btn.disabled = false;
+      btn.textContent = btn.dataset.label || label;
+    }
+  }
+
+  async function removeProviders(ids) {
+    const unique = [...new Set((Array.isArray(ids) ? ids : []).map((x) => String(x || "").trim()).filter(Boolean))];
+    const removed = [];
+    const failed = [];
+    for (const id of unique) {
+      try {
+        const res = await apiFetch("api/provider/remove", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ id }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          failed.push({ id, message: body.message || body.error || "HTTP " + res.status });
+          continue;
+        }
+        removed.push({ id, mode: body.mode || "removed", backup: body.backup || "" });
+        runSelected.delete(id);
+        selectedIds.delete(id);
+        if (lastJob && Array.isArray(lastJob.results)) {
+          lastJob.results = lastJob.results.filter((r) => r.id !== id);
+        }
+        const fb = fallbackJobs.get(id);
+        if (fb) {
+          fb.removing = false;
+          fb.removed = true;
+          fb.removeMode = body.mode || "removed";
+          fb.backup = body.backup || "";
+          fb.error = "";
+        }
+      } catch (e) {
+        failed.push({ id, message: errText(e) });
+      }
+    }
+    if (removed.length) {
+      await refreshProviders();
+      loadModelCatalog();
+      if (lastJob) render(lastJob);
+      renderFallbackPanel();
+    }
+    if (failed.length) {
+      showToast(
+        (removed.length ? "已移除 " + removed.length + " 个，" : "") +
+          failed.length + " 个移除失败：" + failed.map((f) => f.id + "（" + f.message + "）").join("；"),
+        true,
+      );
+    } else if (removed.length) {
+      showToast("已移除 " + removed.length + " 个供应商", false);
+    }
+    return { removed, failed };
+  }
+
+  async function onResultRemoveClick(providerId, btn) {
+    const key = "runrm:" + providerId;
+    if (!isArmed(key)) {
+      armConfirm(key, btn, { armedLabel: "再点一次确认移除" });
+      return;
+    }
+    disarmConfirm();
+    btn.disabled = true;
+    btn.textContent = "移除中…";
+    const out = await removeProviders([providerId]);
+    if (out.failed.length && btn.isConnected) {
+      btn.disabled = false;
+      btn.textContent = btn.dataset.label || "移除供应商";
+    }
+  }
+
+  function fallbackActionFor(r, canManage) {
     if (!r || !r.id) return null;
     const st = r.status || "";
     if (!st || ["ok", "skipped", "nomodel", "nontext", "pending", "idle"].includes(st)) return null;
@@ -2114,12 +2447,20 @@
         return wrap;
       }
       if (summary) {
-        if (Number(summary.ok) > 0) {
+        if (summary.status === "save_failed") {
+          const note = document.createElement("span");
+          note.className = "fallback-note error";
+          note.textContent = "保存勾选失败";
+          wrap.appendChild(note);
+        } else if (Number(summary.ok) > 0) {
           const note = document.createElement("span");
           note.className = "fallback-note good";
           note.textContent = "补测可用 " + summary.ok + " 个" + (summary.changed ? " · 已更新勾选" : "");
           wrap.appendChild(note);
         } else if (fallbackCanRemove(summary)) {
+          // 本次结果已有行管理按钮；详情页才需要在补测区域单独提供。
+          if (canManage) return null;
+          wrap.appendChild(providerToggleButton(r.id, providerIsOff(r.id)));
           if (fb.removing) addBtn("移除中…", "mini danger", null, true);
           else addBtn("移除供应商", "mini danger", (e) => onFallbackRemoveClick(r.id, e.currentTarget));
           return wrap;
@@ -2152,8 +2493,9 @@
       title.textContent = "补测全部模型 · " + fb.name + " (" + fb.providerId + ")";
       head.appendChild(title);
       const badge = document.createElement("span");
-      badge.className = "fallback-badge" + (fb.running ? " running" : fb.error ? " error" : " done");
-      badge.textContent = fb.running ? (fb.phase === "refresh" ? "刷新目录中" : "检测全部模型中") : fb.removed ? "已移除" : fb.error ? "失败" : "已完成";
+      const saveFailed = fb.summary && fb.summary.status === "save_failed";
+      badge.className = "fallback-badge" + (fb.running ? " running" : fb.error || saveFailed ? " error" : " done");
+      badge.textContent = fb.running ? (fb.phase === "refresh" ? "刷新目录中" : "检测全部模型中") : fb.removed ? "已移除" : saveFailed ? "保存失败" : fb.error ? "失败" : "已完成";
       head.appendChild(badge);
       const close = document.createElement("button");
       close.type = "button";
@@ -2192,12 +2534,18 @@
       } else if (fb.running) {
         msg.textContent = fb.phase === "refresh" ? "正在刷新该供应商的模型目录…" : "正在逐个检测该供应商的全部候选模型…";
       } else if (summary) {
-        if (summary.changed) {
-          msg.textContent = "已更新该供应商的勾选：保留/新增 " + (Array.isArray(summary.newPicks) ? summary.newPicks.length : "?") + " 个可用模型（原 " + (Array.isArray(summary.oldPicks) ? summary.oldPicks.length : "?") + " 个）。";
+        if (summary.status === "save_failed") {
+          msg.textContent = "检测到 " + ok + " 个可用模型，但保存勾选失败。" + (summary.error || "");
+          msg.classList.add("error");
+        } else if (summary.changed) {
+          msg.textContent = "已通过 Magpie CLI 保存：仅勾选本轮可用的 " + (Array.isArray(summary.newPicks) ? summary.newPicks.length : "?") + " 个模型（原 " + (Array.isArray(summary.oldPicks) ? summary.oldPicks.length : "?") + " 个）。";
           msg.classList.add("good");
-        } else if (Number(summary.ok) > 0) {
-          msg.textContent = "检测到 " + summary.ok + " 个可用模型；勾选未变化" + (summary.error ? "（" + summary.error + "）" : "（原有可用模型已保留）") + "。";
+        } else if (Number(summary.ok) > 0 && !summary.error) {
+          msg.textContent = "当前已仅勾选本轮可用的 " + summary.ok + " 个模型。";
           msg.classList.add("good");
+        } else if (summary.error && Number(summary.ok) > 0) {
+          msg.textContent = "检测到 " + summary.ok + " 个可用模型；" + summary.error;
+          msg.classList.add("warn");
         } else if (Number(summary.unknown) > 0) {
           msg.textContent = "没有可用模型，但有 " + summary.unknown + " 个未判定；为避免误删，已保留原有勾选，暂不提供移除。";
           msg.classList.add("warn");
@@ -2213,6 +2561,8 @@
       const actions = document.createElement("div");
       actions.className = "fallback-actions";
       if (!fb.running && fb.finished && !fb.removed) {
+        const offNow = providerIsOff(fb.providerId);
+        actions.appendChild(providerToggleButton(fb.providerId, offNow));
         if (fallbackCanRemove(summary)) {
           const rm = document.createElement("button");
           rm.type = "button";
@@ -2225,8 +2575,14 @@
         const redo = document.createElement("button");
         redo.type = "button";
         redo.className = "mini";
-        redo.textContent = "重新检测全部模型";
-        redo.addEventListener("click", () => startFallback(fb.providerId, fb.name));
+        if (offNow) {
+          redo.disabled = true;
+          redo.textContent = "重新检测全部模型（已停用）";
+          redo.title = "该供应商已停用，先启用后再补测";
+        } else {
+          redo.textContent = "重新检测全部模型";
+          redo.addEventListener("click", () => startFallback(fb.providerId, fb.name));
+        }
         actions.appendChild(redo);
       }
       if (actions.childNodes.length) card.appendChild(actions);
@@ -2301,11 +2657,17 @@
     const byFilter = filterResults(list, runFilter);
     const tokens = tokenizeQuery(runSearch);
     const shown = tokens.length ? applySearch(byFilter, runSearch) : byFilter;
+    lastRunShown = shown.slice();
     renderRows(tbody, shown, {
       expanded: runExpanded,
       tokens: tokens,
       allowFallback: !running && Array.isArray(job.modelFilter) && job.modelFilter.length > 0,
+      selectable: !running,
+      canManage: !running,
+      selected: runSelected,
+      onSelectionChange: () => syncResultBar(lastRunShown, running),
     });
+    syncResultBar(shown, running);
 
     const filtered = runFilter !== "all";
     const searching = tokens.length > 0;
@@ -2335,15 +2697,9 @@
 
     const parts = [];
     if (job && job.finishedAt) parts.push("上次检测 " + fmtTime(job.finishedAt));
-    parts.push(
-      "范围：" +
-        (job && Array.isArray(job.selected) && job.selected.length
-          ? "指定 " + job.selected.length + " 个供应商"
-          : "全量检测"),
-    );
+    parts.push("范围：" + scopeText(job, false));
     if (job && job.mode) parts.push("模式：" + modeLabel(job.mode));
     if (job && Array.isArray(job.modelFilter) && job.modelFilter.length) {
-      parts.push("指定模型 " + job.modelFilter.length + " 个");
       if (job.providerScope === "all" || job.providerScope === "enabled") {
         parts.push("模型范围：" + scopeRangeLabel(job.providerScope));
       }
@@ -2428,9 +2784,11 @@
   }
 
   async function fetchState() {
-    const res = await apiFetch("api/state", { cache: "no-store" });
+    const res = await apiFetch("api/state", { cache: "no-store", signal: AbortSignal.timeout(10000) });
     if (!res.ok) throw new Error("HTTP " + res.status);
-    return res.json();
+    const job = await res.json();
+    if (typeof job?.running !== "boolean") throw new Error("检测状态格式无效");
+    return job;
   }
 
   function stopPolling() {
@@ -2440,18 +2798,40 @@
     }
   }
 
-  function schedulePoll() {
+  function schedulePoll(delay = 450) {
     stopPolling();
-    pollTimer = setTimeout(async () => {
-      try {
-        const job = await fetchState();
-        render(job);
-        if (job.running) schedulePoll();
-      } catch (e) {
-        foot.textContent = "无法连接本地体检服务：" + errText(e);
-        schedulePoll();
-      }
-    }, 450);
+    pollTimer = setTimeout(syncService, delay);
+  }
+
+  // 首次载入失败时重试初始化；检测中断线只重读状态，绝不重发启动请求。
+  async function syncService() {
+    stopPolling();
+    const retry = $("service-retry");
+    retry.disabled = true;
+    let job;
+    try {
+      if (initializing) await initializeSettings();
+      job = await fetchState();
+    } catch (error) {
+      retryDelay = Math.min(15000, retryDelay ? retryDelay * 2 : 1000);
+      $("service-notice").hidden = false;
+      $("service-message").textContent = "本地体检服务连接失败：" + errText(error) + "。" + retryDelay / 1000 + " 秒后重试。";
+      schedulePoll(retryDelay);
+      return;
+    } finally {
+      retry.disabled = false;
+    }
+    retryDelay = 0;
+    $("service-notice").hidden = true;
+    if (initializing) {
+      initializing = false;
+      loadModelCatalog();
+      loadHistory();
+    }
+    picker.inert = false;
+    panelRun.inert = false;
+    render(job);
+    if (job.running) schedulePoll();
   }
 
   // 一次检测结束后：刷新供应商列表；历史列表与标签页计数也刷新一次。
@@ -2461,6 +2841,45 @@
     if (detailId) closeDetail();
     refreshProviders();
     loadHistory();
+    if (settingsDirty && !settingsSaving) saveSettings();
+  }
+
+  const pickerSectionByView = {
+    providers: "供应商范围",
+    models: "模型选取",
+    mode: "检测模式",
+    timeout: "超时设置",
+  };
+
+  function activateWorkspaceView(view) {
+    const sectionLabel = pickerSectionByView[view];
+    const isPickerView = !!sectionLabel;
+
+    for (const link of workspaceLinks) {
+      const active = link.dataset.view === view;
+      link.classList.toggle("active", active);
+      if (active) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
+
+    picker.hidden = !isPickerView;
+    resultsView.hidden = isPickerView;
+    runBtn.hidden = view === "auto";
+    sub.hidden = view === "auto";
+    if (!isPickerView) {
+      window.scrollTo(0, 0);
+      return;
+    }
+    // 手动检测共用一个表单，侧栏直接定位并聚焦相应控件。
+    if (view === "models" && !modelPanelOpen) {
+      modelPanelOpen = true;
+      renderModelList();
+    }
+    const block = pickerBlocks.find((item) => item.getAttribute("aria-label") === sectionLabel);
+    const control = { providers: providerSearch, models: modelSearchInput, mode: effectiveMode() === "selected" ? modeSelected : modeRep, timeout: timeoutSelect }[view];
+    control.focus({ preventScroll: true });
+    if (view === "providers") window.scrollTo(0, 0);
+    else block.scrollIntoView({ block: "nearest" });
   }
 
   // ---- 标签页 ----
@@ -2478,6 +2897,7 @@
     panelRun.hidden = !isRun;
     panelHistory.hidden = !isHist;
     panelAuto.hidden = !isAuto;
+    activateWorkspaceView(activeTab);
     if (isHist) loadHistory();
     if (isAuto && (!autoFrame.getAttribute("src") || autoFrame.getAttribute("src") === "about:blank")) {
       const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
@@ -2488,6 +2908,7 @@
   // ---- 检测记录 ----
   function updateHistoryTab() {
     tabHistory.textContent = "检测记录 (" + historyItems.length + ")";
+    $("history-count").textContent = String(historyItems.length);
   }
 
   // 已选集合里不存在的 id 自动剔除（列表刷新 / 删除之后）。
@@ -2761,7 +3182,7 @@
     syncSearchClear(detailSearchInput, detailSearchClear);
     detailMeta.replaceChildren();
     addMeta("完成时间", fmtDateTime(record.finishedAt || record.startedAt));
-    addMeta("范围", scopeText(record));
+    addMeta("范围", scopeText(record, false));
     addMeta("模式", modeLabel(record.mode));
     addMeta("超时", Number.isFinite(record.timeoutMs) ? secondsLabel(record.timeoutMs) : "—");
     addMeta("网关", record.gateway || "—");
@@ -2967,18 +3388,41 @@
     }
     if (runBtn.disabled) return;
 
-    // 点击检测前先静默刷新一次 /api/providers：后端每次检测本来就会重新读 /v1/models，
-    // 这里只是把页面上的供应商 / 模型勾选与最新列表对齐（已消失的自动剔除）。
-    runBtn.disabled = true;
-    runBtn.classList.add("busy");
-    runBtn.textContent = "检测中…";
+    // 按点击时的范围启动。刷新丢失勾选时停止，不把指定模型检测降级为供应商检测。
+    const requested = effectiveModelKeys();
+    const pickedBefore = new Set(selectedIds);
+    if (settingsTimer) {
+      clearTimeout(settingsTimer);
+      settingsTimer = null;
+      saveSettings();
+    }
+    starting = true;
+    picker.inert = true;
+    panelRun.inert = true;
+    syncRunButton();
+    const revision = ++providerRevision;
     try {
       const fresh = await fetchProviders();
+      if (revision !== providerRevision) throw new Error("供应商信息已更新，请核对范围后重试。");
       applyProviders(fresh.providers, fresh);
-    } catch {
-      // 刷新失败就沿用当前页面上的列表，不阻塞检测。
+      if (catalogUnavailable) throw new Error("无法读取模型列表，请检查网关后刷新模型。");
+      if (requested.length) {
+        if (requested.some((key) => !selectedModels.has(key))) {
+          throw new Error("指定模型已变化，请重新确认检测范围。");
+        }
+      } else if (pickedBefore.size !== selectedIds.size || [...pickedBefore].some((id) => !selectedIds.has(id))) {
+        throw new Error("勾选的供应商已变化，请重新确认检测范围。");
+      }
+    } catch (error) {
+      starting = false;
+      picker.inert = false;
+      panelRun.inert = false;
+      modelNote = "未启动检测：" + errText(error);
+      activateWorkspaceView("providers");
+      updatePickerMeta();
+      syncRunButton();
+      return;
     }
-
     // 全选也显式带上 mode；指定了模型时带上 models + providerScope（不带 providers，忽略供应商勾选）；
     // 未指定模型时按供应商子集检测，子集时再加 providers。
     const payload = { mode: checkMode };
@@ -2992,11 +3436,6 @@
     payload.timeoutMs = Number(timeoutSelect.value) || defaultTimeoutMs;
     if (!chosenModels.length && providers.length) {
       const picked = selectedIds.size;
-      if (picked === 0) {
-        // 刷新后一个供应商都没勾上：不启动检测，恢复按钮。
-        syncRunButton();
-        return;
-      }
       if (picked < providers.length) {
         payload.providers = providers.filter((p) => selectedIds.has(p.id)).map((p) => p.id);
       }
@@ -3006,63 +3445,82 @@
     // 新启动一次检测时把筛选重置为「全部」并清空搜索，避免 pending 行被筛选隐藏造成困惑。
     setRunFilter("all");
     setRunSearch("");
-    runBtn.disabled = true;
-    runBtn.classList.add("busy");
-    runBtn.textContent = "检测中…";
+    banner.hidden = false;
+    banner.textContent = "正在启动检测…";
     try {
       const res = await apiFetch("api/check", {
+        signal: AbortSignal.timeout(payload.timeoutMs + 5000),
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),
       });
-      if (res.status === 409) {
-        // 已经在跑，直接接上进度。
-      } else if (!res.ok) {
+      // 409 表示别的页面已经启动，直接接上现有进度。
+      if (res.status !== 409 && !res.ok) {
         const body = await res.json().catch(() => ({}));
-        banner.hidden = false;
         banner.textContent = "启动检测失败：" + (body.message || body.error || "HTTP " + res.status);
-        syncRunButton();
         return;
       }
+      runSelected.clear();
       awaitingFinish = true;
-      schedulePoll();
     } catch (e) {
-      banner.hidden = false;
-      banner.textContent = "启动检测失败：" + errText(e);
+      // POST 响应丢失时任务也可能已被接收，先核实状态。
+      banner.textContent = "未收到启动响应，正在确认检测状态：" + errText(e);
+      awaitingFinish = true;
+    } finally {
+      starting = false;
+      picker.inert = awaitingFinish;
+      panelRun.inert = awaitingFinish;
       syncRunButton();
+      if (awaitingFinish) schedulePoll(0);
     }
   });
 
-  pickAll.addEventListener("click", () => {
-    if (isRunning()) return;
-    selectedIds = new Set(providers.map((p) => p.id));
-    // 模型勾选独立于供应商勾选：全选供应商不影响已指定的模型。
-    renderPicker();
-    syncRunButton();
-    scheduleSaveSettings();
-  });
+  function filterPicker() {
+    syncSearchClear(providerSearch, $("provider-clear"));
+    pickerList.scrollTop = 0;
+    renderProviderList();
+    updateQuickButtons();
+  }
 
-  pickOn.addEventListener("click", () => {
-    if (isRunning()) return;
-    selectedIds = new Set(providers.filter((p) => !p.off).map((p) => p.id));
-    renderPicker();
-    syncRunButton();
-    scheduleSaveSettings();
-  });
+  function resetProviderFilter() {
+    providerSearch.value = "";
+    providerFilter.value = "all";
+    $("provider-clear").hidden = true;
+    filterPicker();
+  }
 
-  pickNone.addEventListener("click", () => {
-    if (isRunning()) return;
-    selectedIds = new Set();
-    // 清空供应商勾选不再清空模型勾选：自定义模型检测与供应商勾选互相独立。
-    renderPicker();
-    syncRunButton();
-    scheduleSaveSettings();
+  bindSearchBox(providerSearch, $("provider-clear"), filterPicker, () => {
+    providerSearch.value = "";
+    filterPicker();
   });
+  providerFilter.addEventListener("change", filterPicker);
+  $("provider-reset").addEventListener("click", resetProviderFilter);
+  $("use-providers").addEventListener("click", () => mselClear.click());
+
+  // 加选和取消只影响匹配项；「仅选匹配」明确替换整个范围。清空供应商勾选不再清空模型勾选。
+  for (const button of [pickAll, pickOn, pickNone]) {
+    button.addEventListener("click", () => {
+      if (isRunning() || modelsOverrideProviders()) return;
+      const matches = filteredProviders();
+      if (button === pickOn) {
+        const only = matches === providers ? providers.filter((p) => !p.off) : matches;
+        selectedIds = new Set(only.map((p) => p.id));
+      } else {
+        for (const p of matches) {
+          if (button === pickAll) selectedIds.add(p.id);
+          else selectedIds.delete(p.id);
+        }
+      }
+      renderProviderList();
+      onProvidersChanged();
+    });
+  }
 
   // ---- 超时 / 刷新模型 / 自定义模型检测 ----
   timeoutSelect.addEventListener("change", () => {
     timeoutTouched = true;
     scheduleSaveSettings();
+    updateModeHint();
   });
 
   refreshModels.addEventListener("click", () => {
@@ -3191,6 +3649,13 @@
   tabRun.addEventListener("click", () => switchTab("run"));
   tabHistory.addEventListener("click", () => switchTab("history"));
   tabAuto.addEventListener("click", () => switchTab("auto"));
+  for (const link of workspaceLinks) {
+    link.addEventListener("click", () => {
+      const view = link.dataset.view;
+      if (view === "run" || view === "history" || view === "auto") switchTab(view);
+      else activateWorkspaceView(view);
+    });
+  }
   window.addEventListener("message", (event) => {
     if (event.source !== autoFrame.contentWindow) return;
     const data = event.data;
@@ -3198,6 +3663,8 @@
     const height = Math.max(640, Math.min(Number(data.height) || 760, 8000));
     autoFrame.style.height = height + "px";
   });
+  $("edit-scope").addEventListener("click", () => activateWorkspaceView(modelsForced() ? "models" : "providers"));
+  $("history-refresh").addEventListener("click", loadHistory);
   histBack.addEventListener("click", closeDetail);
 
   histCheckAll.addEventListener("change", () => {
@@ -3269,6 +3736,56 @@
     () => setDetailSearch(""),
   );
 
+  // 本次结果：全选 / 复制所选 ID / 清空 / 批量移除
+  resultSelectAll.addEventListener("click", () => {
+    if (!lastRunShown.length) return;
+    const ids = lastRunShown.map((r) => r.id).filter(Boolean);
+    const all = ids.length > 0 && ids.every((id) => runSelected.has(id));
+    for (const id of ids) {
+      if (all) runSelected.delete(id);
+      else runSelected.add(id);
+    }
+    refreshRunView();
+  });
+  resultClearSelect.addEventListener("click", () => {
+    runSelected.clear();
+    refreshRunView();
+  });
+  resultCopyIds.addEventListener("click", async () => {
+    const ids = [...new Set(lastRunShown.map((row) => row.id).filter((id) => runSelected.has(id)))];
+    if (!ids.length) return;
+    const ok = await copyText(ids.join("\n"));
+    showToast(ok ? "已复制 " + ids.length + " 个供应商 ID" : "复制失败，请手动选择复制", !ok);
+  });
+  async function manageSelected(remove) {
+    const ids = [...runSelected];
+    if (!ids.length || bulkAction || starting || isRunning()) return;
+    const targetOff = !ids.every((id) => providerIsOff(id));
+    const action = remove ? "移除" : targetOff ? "禁用" : "启用";
+    const key = remove ? "runbulk" : "runbulkoff";
+    if (!isArmed(key)) {
+      armConfirm(key, remove ? resultBulkRemove : resultBulkDisable, {
+        armedLabel: "再点一次确认" + action + " (" + ids.length + ")",
+      });
+      return;
+    }
+    disarmConfirm();
+    bulkAction = action;
+    panelRun.inert = true;
+    syncResultBar(lastRunShown, false);
+    syncRunButton();
+    try {
+      if (remove) await removeProviders(ids);
+      else await setProvidersOff(ids, targetOff);
+    } finally {
+      bulkAction = "";
+      panelRun.inert = false;
+      syncRunButton();
+      refreshRunView();
+    }
+  }
+  resultBulkRemove.addEventListener("click", () => manageSelected(true));
+  resultBulkDisable.addEventListener("click", () => manageSelected(false));
   // 点别处复原「再点一次确认」
   document.addEventListener("click", (e) => {
     if (!armed.key) return;
@@ -3277,33 +3794,24 @@
   });
 
   // ---- 初始化 ----
-  (async () => {
-    loadModelCatalog();
-    // 供应商列表与检测设置并行拉取：设置要等供应商列表就绪后再应用（只应用一次，且不触发保存）。
+  async function initializeSettings() {
+    if (settingsReady) return;
     const [providersResult, settingsResult] = await Promise.all([
       fetchProviders()
         .then((fresh) => ({ ok: true, fresh }))
         .catch((e) => ({ ok: false, error: e })),
       fetchSettings()
         .then((saved) => ({ ok: true, saved }))
-        .catch(() => ({ ok: false, saved: null })),
+        .catch((error) => ({ ok: false, error })),
     ]);
+    if (!settingsResult.ok) throw new Error("读取设置失败：" + errText(settingsResult.error));
+    if (!providersResult.ok) throw new Error("读取供应商失败：" + errText(providersResult.error));
     pendingSettings = settingsResult.ok && settingsResult.saved ? settingsResult.saved : null;
-    if (providersResult.ok) {
-      applyProviders(providersResult.fresh.providers, providersResult.fresh);
-    } else {
-      providerError = "无法读取供应商列表：" + errText(providersResult.error);
-      renderPicker();
-      syncRunButton();
-    }
-    try {
-      const job = await fetchState();
-      render(job);
-      if (job.running) schedulePoll();
-    } catch (e) {
-      empty.textContent = "无法连接本地体检服务：" + errText(e);
-    }
-    // 先把记录条数显示在标签页上；切到记录页时还会再拉一次。
-    loadHistory();
-  })();
+    applyProviders(providersResult.fresh.providers, providersResult.fresh);
+  }
+
+  picker.inert = true;
+  $("settings-retry").addEventListener("click", () => saveSettings());
+  $("service-retry").addEventListener("click", syncService);
+  syncService();
 })();

@@ -74,7 +74,7 @@ This repository is an enhanced fork of [Qiqi-Cici/magpie-provider-health](https:
 
 ### Scope and options
 
-- **Custom scope**: a panel above the results lists every provider as a selectable chip; tick any subset and press **Check selected (N)** to probe only those. Shortcuts: Select all / Enabled only / Clear. Everything is selected by default, and with many providers the chips collapse to about two rows behind an "expand all N / collapse" toggle.
+- **Custom scope**: search providers by name or ID and filter by enabled or selected status. Without filters, use Select all / Enabled only / Clear. With a filter, add or deselect matches, or choose **仅选匹配** to replace the selection. All providers are selected by default. The collapsed list shows the first eight, but search covers all providers.
 - **Custom model detection (pick models across providers)**: a collapsible area lists models for the current **model scope**, with a search box, Select all visible, Clear and a selected counter. Tick a few models and only those are probed — provider ticks are ignored and per-model granularity is forced. The scope is either 不限供应商 (every provider's gateway models, including unticked and disabled providers) or 启用的供应商 (only providers with `off !== true`); image / speech models are tagged "非文本 · 跳过" and cannot be ticked, vector models are tagged "向量".
 - **Selected-model list**: picked models are no longer hidden inside the collapsible panel — a persistent "已选模型 N · 来自 M 个供应商" block (`#model-selected` / `#msel-list`) sits under the 自定义模型检测 block, one chip per picked model (provider display name + model name + a `×` remove button, `data-key` holding the full `provider/model` key) with per-model removal and a one-click 清空; above 10 models it collapses to about two rows behind a `#msel-toggle` ("展开全部 N 个 / 收起"). It always mirrors the current model scope and prunes stale picks after a scope switch, a model refresh or a settings restore; `#model-toggle` keeps the `已指定 N 个模型` label and gets a highlighted state while models are picked.
 - **Saved check settings**: the scope on the page (provider ticks, hand-picked models, model scope, granularity, per-model timeout) is **auto-saved** to `provider-health-settings.json` in magpie's config directory (400 ms debounce, `PUT /api/settings`) and restored on the next page load (or after a magpie restart) with a "已恢复上次保存的设置（MM-DD HH:MM）" note in the bottom settings bar (`#settings-bar` / `#settings-status`), which also shows "正在保存设置…" / "设置已保存（HH:MM:SS）" / "保存设置失败：…". `#settings-reset` ("恢复默认") goes back to all providers, per-model granularity, the service default timeout and no hand-picked models. Collapsed states, panel open state, search queries and tab switches are not settings and are never saved.
@@ -85,6 +85,7 @@ This repository is an enhanced fork of [Qiqi-Cici/magpie-provider-health](https:
 ### Results and records
 
 - **Grouped per provider**: a single-model provider shows the model name and its protocol badge; a multi-model provider shows `N 个模型 · M 可用`, rolls up to Usable, Partial, or the first model's status when everything fails.
+- **Bulk management**: select individual rows or all current results to copy IDs, enable, disable or remove providers. Bulk changes require a second click. A new search or filter clears the pending confirmation and deselects hidden rows.
 - **Expandable layers**: provider row → model sub-row (model name + protocol badge | status | latency | detail) → that model's attempt panel (index, protocol, HTTP status code, status pill, latency, detail).
 - **Clickable summary cards**: the five cards at the top (providers / usable / partial / failing / disabled · no models) double as a status filter — press "Failing" to show only failing rows, press it again (or press "Providers") to go back to all. The numbers always count the whole run.
 - **Fuzzy search**: matches the provider name, the provider id and model names; space-separated keywords are AND-ed, matching is case-insensitive, a substring hit wins and otherwise a subsequence match is used (`dsv4` finds `deepseek-v4.1-flash`), and matched characters are highlighted. Search stacks with the status filter.
@@ -94,8 +95,8 @@ This repository is an enhanced fork of [Qiqi-Cici/magpie-provider-health](https:
 
 ### Experience and safety
 
-- **Visual refresh**: the whole page moves to a restrained technical-dashboard look — roomier spacing and type scale, a crisper logo and primary button (gradient + lightning glyph), inset sub-panels for 供应商范围 / 自定义模型检测 / 检测选项, a pill-shaped model toggle next to the persistent selected-model list, five equal-width grid summary cards (bigger numbers, status colours, accent border and dot when active), quieter table headers with 52 px rows, labelled meta cards in the record detail, thin scrollbars and consistent `focus-visible` rings; both the dark and light palettes were re-tuned for contrast, and at ≤720 px / ≤420 px neither the selected-model list nor the provider chip list ever clips a chip in half or overflows horizontally.
-- **Careful layout**: design tokens for spacing / radii / type scale / shadows / transitions, matching dark and light palettes; the scope card is split into two labelled blocks (供应商范围 / 自定义模型检测) with small headings and hairline separators, followed by one options row (检测粒度 + 单模型超时), provider chips collapse to exactly two rows behind an expand toggle, the model panel carries the scope segmented control, search and counter, and the hint line sits in its own strip; segmented tabs, comfortable rows and expandable panels; no horizontal overflow at ≤720 px and ≤420 px (buttons wrap), and table headers share their column classes with every row so hiding a column keeps everything aligned.
+- **Manual checks**: the provider scope, model picker, mode and timeout share one form. Use the sidebar to jump to a setting. The header shows what will run. Light and dark themes follow the host, and narrow screens show results as stacked rows.
+- **Recovery**: retry a failed save with **重新保存**. If the local service disconnects, the page retries status reads without resubmitting the check. Save any edits to the automatic check settings before starting a run.
 - **Zero third-party dependencies**: only Node built-ins and `fetch` — no `npm install` needed.
 - **Local first**: the page service binds to `127.0.0.1`, validates `Host` against DNS rebinding, only allows the sandboxed page's `Origin: null` and the service's own origin cross-origin, and never reads API keys.
 - **Resilient**: bounded concurrency, per-attempt timeout, automatic standby and takeover when the port is busy, no errors on host restarts; the page never uses `alert` / `confirm` / `prompt` and renders everything through `textContent`.
@@ -171,10 +172,10 @@ Open the magpie window after installing; a **Provider Health** page appears in t
 ### Quick start
 
 1. Open **Provider Health** in the sidebar.
-2. (Optional) Tick the providers you want in the **供应商范围** block of the scope panel — everything is selected by default, so leaving it alone means a full check. With many providers only about two rows are shown; press "expand all N" to see them all.
-3. Pick the **granularity**: "逐个检测所选模型" (default) probes every model you selected for each provider; switch to "快速：每供应商 1 个" for one representative model per provider.
-4. (Optional) Open **自定义模型检测** to pick a few specific models (across providers, filtered by 不限供应商 / 启用的供应商); press **Refresh models** first if you want the freshest gateway model list.
-5. (Optional) Pick the per-model timeout in the dropdown on the options row (10 / 30 / 60 / 90 seconds, default 30 s); slow providers may need 60 / 90 s.
+2. Pick providers under **供应商范围**. The first visit selects every provider; later visits restore the saved settings. Search by name or ID and press **仅选匹配** to select just the matches.
+3. To test specific models, open **自定义模型检测**. Model picks override provider ticks. Use **清空指定模型，按供应商检测** to switch back.
+4. Pick the **granularity**: “逐个检测所选模型” (default) probes each selected model; “快速：每供应商 1 个” probes one representative per provider. Picking specific models forces per-model mode.
+5. Choose the timeout per protocol attempt under **超时设置** (10 / 30 / 60 / 90 seconds, default 30 seconds).
 6. Press **Check all** in the top-right corner (the button reads **Check selected (N)** when only a subset of providers is selected, or **检测 N 个模型** when models are hand-picked).
 7. Wait for the progress bar to finish (per-model mode depends on how many models you selected; quick mode usually takes 20–70 seconds; the progress line reads `检测中 x / N 供应商 · 模型 y / M`). You may switch to the Check records tab meanwhile — the list reloads with the new record once the check finishes.
 8. Read the results: five summary cards at the top, one row per provider in the table; the little arrow on the left of a row expands the model details, and the arrow on a model row expands that model's attempt trace.
@@ -189,7 +190,7 @@ The segmented control ("检测粒度") has two options:
 | **逐个检测所选模型** (default) | One probe per testable model you selected, for every provider | To tell whether a relay only serves the cheap models or is down altogether |
 | **快速：每供应商 1 个** | One cheapest representative model per provider | For a fast global sweep |
 
-The hint line under the control estimates the request volume from the gateway's model counts, e.g. "将逐个检测 32 个供应商已勾选的 100 个模型（生图 / 语音等非文本模型会自动跳过）". Because `modelCount` counts every model the gateway exposes, that figure is an **upper bound** — image / speech models are never actually requested and are skipped automatically. Switching granularity never touches the selected providers, and the control is disabled while a check is running.
+The `modelCount` on each provider includes all gateway models and is an **upper bound** on the number of testable models. The per-model estimate excludes disabled providers and skips image and speech models (生图 / 语音等非文本模型会自动跳过). Switching granularity preserves provider ticks and is disabled during a check.
 
 ### Hand-picked models and refreshing
 
@@ -202,7 +203,7 @@ Expand "自定义模型检测（可选）" in the scope panel:
 - the payload carries only `models` and `providerScope` (`"all"` / `"enabled"`) and **no `providers`**; model keys use the `"provider/model"` form (identical to the gateway `/v1/models` ids);
 - Select all / Enabled only / Clear on the provider chips only change the provider selection — they no longer clear or prune model picks, the two selections are independent.
 
-**Refresh models**: the backend re-reads `/v1/models` at the start of every check anyway, so a check never uses a stale list. The button (and the silent refresh before the main button starts a check) only updates the **page's** selectable list — providers, `modelCount`, each provider's models and the default timeout (`defaultTimeoutMs`) — keeping selections that still exist and dropping the ones that disappeared. When you just ticked or unticked models in magpie, or signed in a plugin provider, press it once to see the new models. A failed refresh only shows a soft note in the panel and never blocks a check.
+**Refresh models** updates the providers, selectable models and default timeout, keeping valid selections. A temporary gateway outage preserves model picks. The page also refreshes before starting a run. If the refresh fails, the selected provider scope changes or a picked model disappears, the check stops before sending probes. Refresh and review the header before trying again.
 
 ### Timeout
 
@@ -344,11 +345,18 @@ Restart the plugin host (or toggle the plugin off and on in magpie) for a new po
 | `PUT` | `/api/settings` | Replaces the check settings as a whole with `{ providers, models, modelScope, mode, timeoutMs }` (missing fields take their defaults); `200 { saved: true, settings }` on success, `400 bad_request` on validation failure, `413 payload_too_large` over 64 KB, `500 save_failed` when the disk write fails |
 | `GET` | `/api/state` | `{ running, startedAt, finishedAt, total, done, gateway, error, selected, mode, modelFilter, providerScope, timeoutMs, magpieVersion, modelTotal, modelDone, results[] }` |
 | `POST` | `/api/check` | Start a check (optional body `{ "providers": ["id", ...], "mode": "selected" \| "representative", "timeoutMs": 30000, "models": ["provider/model", ...], "providerScope": "all" \| "enabled" }`); returns `409` while a check is running |
+| `POST` | `/api/provider/fallback` | `{ id }`: recheck all candidate models for one enabled provider. Returns `202` and a `runId`. Different providers can run concurrently. |
+| `GET` | `/api/provider/fallback` | Use `?runId=…` for progress, summary and model details, or omit it to list active and completed rechecks. |
+| `POST` | `/api/provider/disable` | `{ id, off }`: `true` disables the provider (default); `false` enables it. |
+| `POST` | `/api/provider/remove` | `{ id }`: remove an ordinary provider or hide a plugin or account provider. |
+| `POST` | `/api/models/remove` | `{ confirmed: true, items: [{ providerId, modelId }] }`: remove only the specified picks, keeping the candidate catalog. Returns `removed` and `skipped`. |
 | `GET` | `/api/history` | `{ items: [...] }`, record summaries without `results` / `attempts`, newest first |
 | `GET` | `/api/history/:id` | `{ record: {...} }` including `results`; `404` when missing |
 | `POST` | `/api/history/delete` | Bulk delete with body `{ "ids": ["…"] }`, returns `{ deleted: N, ids: [...] }` |
 | `DELETE` | `/api/history/:id` | `{ deleted: true }`; `404` when missing |
 | `DELETE` | `/api/history` | `{ cleared: true, removed: N }` |
+
+Before changing a provider’s status or removing a provider or model pick, the service backs up `providers.json` in the config directory’s `provider-health-backups/` folder. If the backup fails, the file stays unchanged. These requests return `409 busy` during a manual or automatic check, or while the target provider is being rechecked.
 
 The `POST /api/check` body is optional:
 
@@ -356,7 +364,7 @@ The `POST /api/check` body is optional:
 - `{ "providers": ["a", "b"] }` → check only those providers (deduplicated, ordered as in `providers.json`, unknown ids ignored);
 - `{ "mode": "selected" }` → **probe every selected model**; `{ "mode": "representative" }` → one representative model per provider. **When `mode` is missing / `null` it defaults to `representative`** (the older behaviour); the page always sends `mode` explicitly (default `selected`);
 - `{ "timeoutMs": 60000 }` → per-model, per-protocol-attempt timeout for this run (an integer within 1000–300000); missing / `null` uses the service default (the `timeoutMs` plugin option, then 30000); anything else returns `400 { error: "bad_request", message: "timeoutMs 需为 1000–300000 之间的整数（毫秒）" }`;
-- `{ "models": ["mock-ok/chat-mini", "mock-ok/chat-pro"] }` → probe only these models (full keys, identical to the gateway `/v1/models` ids). Missing / `null` means no model filter; a non-array or non-string entries → `400 bad_request`; an empty array → `400 { error: "empty_selection", message: "请至少选择一个模型" }`. Keys are deduplicated and intersected with the live `/v1/models` list (restricted to the selected providers when `providers` is given and no `providerScope` is set) and ordered by **`providers.json` provider order + gateway model order**, not request order; no hit at all → `400 { error: "invalid_selection", message: "所选的模型都不存在或不属于所选供应商" }`. On a hit, `selected` collapses to the providers owning the hits, `state.modelFilter` keeps the hit keys and the effective `mode` is forced to `selected`. When `/v1/models` cannot be read the request still returns `202` and the error lands in `state.error`;
+- `{ "models": ["mock-ok/chat-mini", "mock-ok/chat-pro"] }` → probe only these models (full keys, identical to the gateway `/v1/models` ids). Missing / `null` means no model filter; a non-array or non-string entries → `400 bad_request`; an empty array → `400 { error: "empty_selection", message: "请至少选择一个模型" }`. Keys are deduplicated and intersected with the live `/v1/models` list (restricted to the selected providers when `providers` is given and no `providerScope` is set) and ordered by **`providers.json` provider order + gateway model order**, not request order; no hit at all → `400 { error: "invalid_selection", message: "所选的模型都不存在或不属于所选供应商" }`. On a hit, `selected` collapses to the providers owning the hits, `state.modelFilter` keeps the hit keys and the effective `mode` is forced to `selected`. When `/v1/models` cannot be read the request still returns `202` and sets `state.error` without retrying the catalog, probing models or creating a history record;
 - `{ "models": ["p1/m1", "p3/m1"], "providerScope": "all" }` → the **model scope**. `providerScope` accepts only `"all"` (any provider) or `"enabled"` (the providers with `off !== true`); missing / `null` disables the feature; any other value (including non-strings) → `400 { error: "bad_request", message: "providerScope 只能是 all 或 enabled" }`. The validation order is fixed: `mode` → `timeoutMs` → `providerScope` → `providers` → `models`. It **only applies together with `models`**: when present it ignores any `providers` subset in the request, so the allowed set becomes every provider or the enabled ones, then intersected with the live `/v1/models`, de-duplicated and ordered by `providers.json` provider order + gateway model order; no hit is still `400 invalid_selection`. Models of disabled providers can be selected under `providerScope: "all"` but are still reported as `skipped` (no request) when probed. Without a model filter `providerScope` is ignored (`null` in `state.providerScope` / records);
 - an empty array returns `400 { error: "empty_selection" }`, only unknown ids return `400 { error: "invalid_selection" }`, a non-string-array, invalid JSON or an unknown `mode` returns `400 { error: "bad_request" }` (for `mode` the message is "mode 只能是 selected 或 representative"), and a body over 64 KB returns `413`.
 
@@ -429,14 +437,14 @@ It means that run was cut short before it finished — most often because magpie
 <details>
 <summary><b>What does the "刷新模型" button do? What if I never press it?</b></summary>
 
-The backend re-reads `/v1/models` at the start of every check anyway, so **a check never uses a stale model list**. The refresh button (and the silent refresh before the main button starts a check) only updates the **page's** selectable list: providers, `modelCount`, each provider's models and the default timeout — keeping selections that still exist and dropping the ones that disappeared. When you just ticked or unticked models in magpie, or signed in a plugin provider, press it once to see the new models. A failed refresh only shows a soft note in the panel and never blocks a check.
+Press **刷新模型** after changing your models or signing in to a new provider in Magpie. Even if you skip it, the page refreshes before starting a check. An unavailable catalog blocks startup and preserves your picks. The server validates and probes hand-picked models against the same `/v1/models` response so a temporary failure cannot turn a targeted check into a full run.
 
 </details>
 
 <details>
 <summary><b>How many tokens / how much does one check cost?</b></summary>
 
-Every probe is a `max_tokens: 64` tiny streaming task ("1+1=? 只回答数字，然后说：叮咚鸡") that stops at the first output — usually only a few dozen tokens at most. In **per-model** mode each testable model you selected sends one request (32 providers with 100 models means roughly 100 requests and up); **quick mode** sends one per provider. Pay-per-token relays cost a negligible amount; pay-per-call channels consume that many calls. Disabled providers, providers without models and non-text-only providers send nothing, and image / video / speech models are skipped even in per-model mode. The hint line in the scope panel estimates the volume from the gateway's model counts — it is an upper bound, since non-text models are never requested — so check it before pressing **Check all**.
+Chat probes stream a small task with `max_tokens: 64` and stop at the first output. Per-model mode probes each testable model. Quick mode probes at most one representative per enabled provider. Disabled providers and providers with no testable models send no requests. Check the model estimate before starting. Protocol fallback may add requests, and prices depend on the provider.
 
 </details>
 
@@ -480,7 +488,7 @@ It is a provider-level roll-up that only appears in per-model mode: some of the 
 <details>
 <summary><b>How do I check only a few providers?</b></summary>
 
-Every provider is a selectable chip in the **供应商范围** block of the scope panel above the results (disabled ones carry a "Disabled" badge, and hovering shows the provider id; with many providers only about two rows show until you press "expand all N"). Untick what you do not want and the top-right button becomes **Check selected (N)**; **Select all** goes back to a full check, **Enabled only** drops disabled providers in one click and **Clear** lets you pick from scratch. With a subset selected, the summary chips and the table only cover those providers. Note that once you pick models under "自定义模型检测" the provider ticks are ignored (only those models are probed).
+Search for a name or ID under **供应商范围** and choose **仅选匹配**. To combine searches, clear the selection first and press **加选匹配** after each search. Clearing the filter leaves your selection intact. If you have picked specific models, clear those picks first to check by provider.
 
 </details>
 
@@ -550,8 +558,10 @@ magpie-provider-health/
 ├─ package.json           plugin manifest (magpie.page / magpie.options, …)
 ├─ index.mjs              entry: starts the local page service
 ├─ lib/server.mjs         HTTP server, multi-protocol check engine, status classification (no deps)
+├─ lib/auto-magpie.mjs    provider catalog, CLI and gateway adapters
+├─ lib/auto-runner.mjs    automatic checks, provider rechecks and saving picks
 ├─ page/                  bridge page: index.html, boot.js, icon.svg
-├─ app/                   health page: index.html, app.js, style.css
+├─ app/                   health page: index.html, app.js, style.css, auto.html, api-url.cjs, auto-icon.svg
 ├─ docs/preview.svg       main view illustration (vector, plain text)
 ├─ docs/history.svg       check records illustration (vector, plain text)
 ├─ test/plugin.test.mjs   unit and end-to-end tests
@@ -560,7 +570,7 @@ magpie-provider-health/
 ├─ test/selected-models.test.mjs per-model probing, partial roll-up, baseAPI protocol preference and modelCount tests
 ├─ test/options-compat.test.mjs timeout setting, hand-picked models, refresh models and magpie version compatibility tests
 ├─ test/recovery-scope.test.mjs in-flight snapshot / interrupted recovery, model scope (`providerScope`), new-layout front-end static checks and documentation consistency tests
-├─ test/settings-ui.test.mjs saved check settings (`GET / PUT /api/settings`), selected-model list, UI refresh and documentation consistency tests
+├─ test/settings-ui.test.mjs saved check settings (`GET / PUT /api/settings`), selected-model list, filtered bulk actions, connection recovery, scope and history summaries, and documentation consistency tests
 ├─ test/merged-features.test.mjs merged-feature regression: script / inline-script syntax, static assets, API check-in exclusion and target-model matching tests
 ├─ .github/workflows/     CI (Node 20 / 22)
 ├─ CHANGELOG.md
@@ -570,7 +580,7 @@ magpie-provider-health/
 
 ### Test coverage
 
-Eight test files, 178 cases, all run with `node --test` (plus one real-browser smoke pass over rendering and interaction):
+Eight test files, 182 cases, all run with `node --test` (plus one real-browser smoke pass over rendering and interaction):
 
 - **Unit tests** (`test/plugin.test.mjs`) — mapping HTTP status codes and error messages to statuses; model selection priority.
 - **End-to-end** (`test/plugin.test.mjs`) — local mock gateway covering every status and result ordering.

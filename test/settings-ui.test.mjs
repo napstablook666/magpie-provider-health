@@ -6,6 +6,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { runInNewContext } from "node:vm";
+import { setImmediate as flush } from "node:timers/promises";
 import {
   existsSync,
   mkdirSync,
@@ -1191,10 +1193,10 @@ test("前端静态回归：node --check、零 innerHTML、无弹窗、$(\"id\") 
   assert.match(appJs, /chip\.title = key;/, "已选模型 chip 的 title 应为完整 key");
 });
 
-test("前端静态（index.html 新 DOM）：#model-selected 位置 / 初始态、#msel-* 结构、#settings-bar 与恢复默认", () => {
+test("前端静态（index.html 新 DOM）：四类设置分区、#model-selected、#msel-* 与恢复默认", () => {
   const html = readFileSync(join(APP_DIR, "index.html"), "utf8");
 
-  // #picker 仍恰好 2 个 section.picker-block
+  // #picker 将检测范围、模型选取、检测模式和超时设置拆成 4 个独立区块
   const pickerStart = html.indexOf('<section class="card picker" id="picker"');
   assert.notEqual(pickerStart, -1, "index.html 应有 #picker");
   const pickerEnd = html.indexOf('<div class="tabs"', pickerStart);
@@ -1202,20 +1204,37 @@ test("前端静态（index.html 新 DOM）：#model-selected 位置 / 初始态�
   const picker = html.slice(pickerStart, pickerEnd);
   assert.equal(
     (picker.match(/<section class="picker-block"/g) || []).length,
-    2,
-    "#picker 里应仍为 2 个 section.picker-block",
+    4,
+    "#picker 里应有 4 个独立 section.picker-block",
   );
 
-  // 第二个 picker-block（自定义模型检测）里：#model-toggle → #model-selected → #model-panel
-  const blockStart = html.indexOf('<section class="picker-block" aria-label="自定义模型检测">');
-  assert.notEqual(blockStart, -1, "应有「自定义模型检测」picker-block");
+  const workspaceNav = htmlElement(html, "workspace-nav");
+  assert.ok(workspaceNav.includes('aria-label="功能菜单"'), "应有可访问名称的垂直功能菜单");
+  for (const view of ["providers", "models", "mode", "timeout", "run", "history", "auto"]) {
+    assert.ok(workspaceNav.includes(`data-view="${view}"`), `垂直菜单应有 ${view} 入口`);
+  }
+  assert.ok(workspaceNav.includes('aria-current="page"'), "默认菜单项应标记当前页面");
+  assert.match(html, /id="results-view" hidden>/, "检测结果视图初始应由菜单切换显示");
+  const blockLabels = [...picker.matchAll(/<section class="picker-block" aria-label="([^"]+)"(?: hidden)?>/g)].map((m) => m[1]);
+  assert.deepEqual(blockLabels, ["供应商范围", "模型选取", "检测模式", "超时设置"], "四类检测设置应各自独立分区");
+  const modeStart = picker.indexOf('aria-label="检测模式"');
+  const timeoutStart = picker.indexOf('aria-label="超时设置"');
+  const modeBlock = picker.slice(modeStart, timeoutStart);
+  assert.ok(modeBlock.includes('id="mode-group"') && modeBlock.includes('id="mode-hint"'), "检测模式区应包含粒度选择与提示");
+  assert.equal(modeBlock.includes('id="timeout-select"'), false, "检测模式区不应混入超时选择");
+  const timeoutBlock = picker.slice(timeoutStart, picker.indexOf('id="settings-bar"'));
+  assert.ok(timeoutBlock.includes('id="timeout-select"'), "超时设置区应包含超时选择");
+
+  // 模型选取区：#model-toggle → #model-selected → #model-panel
+  const blockStart = html.indexOf('<section class="picker-block" aria-label="模型选取"');
+  assert.notEqual(blockStart, -1, "应有「模型选取」picker-block");
   const blockEnd = html.indexOf("</section>", blockStart);
   assert.notEqual(blockEnd, -1);
   const block = html.slice(blockStart, blockEnd);
   const iToggle = block.indexOf('id="model-toggle"');
   const iSelected = block.indexOf('id="model-selected"');
   const iPanel = block.indexOf('id="model-panel"');
-  assert.ok(iToggle !== -1 && iSelected !== -1 && iPanel !== -1, "第二个 picker-block 应含 #model-toggle / #model-selected / #model-panel");
+  assert.ok(iToggle !== -1 && iSelected !== -1 && iPanel !== -1, "模型选取 picker-block 应含 #model-toggle / #model-selected / #model-panel");
   assert.ok(iToggle < iSelected && iSelected < iPanel, "#model-selected 应位于 #model-toggle 之后、#model-panel 之前");
 
   // #model-selected 初始 hidden，且是 .msel
@@ -1316,6 +1335,9 @@ test("前端静态（app.js 标记）：已选模型列表与设置保存 / 恢�
     assert.ok(appJs.includes(needle), `app.js 缺少标记「${needle}」`);
   }
 
+  assert.match(appJs, /function activateWorkspaceView\(view\) \{[\s\S]*?picker\.hidden = !isPickerView;[\s\S]*?resultsView\.hidden = isPickerView;/, "菜单切换应控制设置区与结果区显示");
+  assert.match(appJs, /for \(const link of workspaceLinks\) \{\s*link\.addEventListener\("click", \(\) => \{/ , "所有垂直菜单项应绑定点击切换");
+
   // 已选模型列表的渲染细节
   assert.match(appJs, /mselCount\.textContent = String\(keys\.length\);/);
   assert.match(appJs, /mselMeta\.textContent = "来自 " \+ providerIds\.size \+ " 个供应商";/);
@@ -1365,7 +1387,7 @@ test("前端静态（app.js 行为）：400ms 防抖保存、PUT 载荷、事件
   assert.match(appJs, /async function saveSettings\(options\) \{/);
   assert.match(
     appJs,
-    /const res = await apiFetch\("api\/settings", \{\s*method: "PUT",\s*headers: \{ "content-type": "application\/json" \},\s*body: JSON\.stringify\(currentSettingsPayload\(\)\),\s*\}\);/,
+    /const res = await apiFetch\("api\/settings", \{\s*method: "PUT",\s*headers: \{ "content-type": "application\/json" \},\s*body: JSON\.stringify\(currentSettingsPayload\(\)\),\s*signal: AbortSignal\.timeout\(10000\),\s*\}\);/,
   );
   assert.match(appJs, /setSettingsStatus\("设置已保存（" \+ stamp \+ "）", "saved"\);/);
   assert.match(appJs, /setSettingsStatus\("保存设置失败：" \+ errText\(e\), "error"\);/);
@@ -1373,7 +1395,8 @@ test("前端静态（app.js 行为）：400ms 防抖保存、PUT 载荷、事件
   assert.match(appJs, /settingsStatus\.classList\.remove\("saving", "saved", "error"\);/);
 
   // fetchSettings 读 GET api/settings（no-store）
-  assert.match(appJs, /async function fetchSettings\(\) \{\s*const res = await apiFetch\("api\/settings", \{ cache: "no-store" \}\);/);
+  assert.match(appJs, /async function fetchSettings\(\) \{\s*const res = await apiFetch\("api\/settings", \{ cache: "no-store", signal: AbortSignal\.timeout\(10000\) \}\);/);
+  assert.match(appJs, /\$\("settings-retry"\)\.addEventListener\("click", \(\) => saveSettings\(\)\)/);
   assert.match(appJs, /if \(when\) setSettingsStatus\("已恢复上次保存的设置（" \+ when \+ "）", ""\);/);
 
   // 事件绑定：已选模型列表（toggle / clear / 单个移除）、恢复默认、超时、模型范围
@@ -1494,6 +1517,8 @@ test("前端样式（已选模型 / 设置栏 / 美化）：新选择器齐备�
     ".settings-reset",
     ".link-btn",
     ".link-btn.danger",
+    ".workspace-nav",
+    ".workspace-link",
     ".model-toggle.has-models",
   ]) {
     assert.ok(css.includes(sel), `style.css 缺少 ${sel} 规则`);
@@ -1539,6 +1564,8 @@ test("前端样式（已选模型 / 设置栏 / 美化）：新选择器齐备�
   assert.ok(block720.includes(".msel-name"), "720px 应限制 .msel-name 宽度");
   assert.ok(block720.includes(".msel-prov"), "720px 应限制 .msel-prov 宽度");
   assert.match(block720, /\.msel-name\s*\{[^}]*max-width/, "720px 的 .msel-name 应设 max-width");
+  assert.ok(block720.includes(".workspace"), "720px 应将工作区折叠为单列");
+  assert.ok(block720.includes(".workspace-nav"), "720px 应调整侧栏导航布局");
   assert.ok(block420.includes(".msel-chip"), "420px 应调整 .msel-chip 内边距");
   assert.match(block420, /\.msel-list\s*\{[^}]*--msel-chip-h:\s*calc\(/, "420px 应同步调整 --msel-chip-h，避免折叠态裁出半截 chip");
   assert.match(block420, /\.msel-name\s*\{[^}]*max-width/, "420px 的 .msel-name 应设更窄的 max-width");
@@ -1841,4 +1868,214 @@ test("已确认模型清理：同 ID 仅处理指定供应商，校验或备份�
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), doc);
   assert.equal((await post([item])).changed, false);
   assert.equal(readdirSync(backupDir).length, 1);
+});
+
+// 直接执行页面入口和事件绑定。只替代浏览器边界，不在夹具中重写筛选、勾选或汇总逻辑。
+async function openDashboard({ state, record, settings, providers, respond } = {}) {
+  class Element extends EventTarget {
+    value = "";
+    dataset = {};
+    style = {};
+    classList = { add() {}, remove() {}, toggle() {}, contains: () => false };
+    children = [];
+    options = [];
+    text = "";
+    get textContent() { return this.text + this.children.map((el) => el.textContent).join(""); }
+    set textContent(value) { this.text = String(value); this.children = []; }
+    append(...nodes) { this.children.push(...nodes); }
+    appendChild(node) { this.append(node); }
+    replaceChildren(...nodes) { this.text = ""; this.children = nodes; }
+    querySelectorAll(selector) { return selector === ".chip" ? this.children : []; }
+    setAttribute() {}
+    removeAttribute() {}
+    focus() {}
+    click() { if (!this.disabled) this.dispatchEvent(new Event("click")); }
+    input(value) { this.value = value; this.dispatchEvent(new Event("input")); }
+  }
+  const html = readFileSync(join(APP_DIR, "index.html"), "utf8");
+  const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => [id, new Element()]));
+  const $ = (id) => nodes.get(id);
+  $("provider-filter").value = "all";
+  $("history-detail-view").hidden = true;
+  const filters = {};
+  for (const filter of ["all", "ok", "partial", "bad", "idle"]) {
+    const chip = new Element();
+    chip.dataset.filter = filter;
+    $("chips").append(chip);
+    filters[filter] = chip;
+  }
+  const requests = [];
+  const copies = [];
+  const timers = new Set();
+  const data = {
+    "api/providers": { providers: providers ?? ["alpha", "beta"].map((id) => ({ id, modelCount: 1, models: [{ id: id + "/chat" }] })) },
+    "api/settings": { settings },
+    "api/model-catalog": { models: [] },
+    "api/state": state ?? { running: false, results: [] },
+    "api/history": { items: record ? [_internal.toHistorySummary(record)] : [] },
+  };
+  if (record) data["api/history/" + record.id] = { record };
+  async function request(path, options) {
+    const body = options.body && JSON.parse(options.body);
+    requests.push({ path, body });
+    const result = respond?.(path, body, data) ?? data[path];
+    if (result === undefined) throw new Error("未配置接口：" + path);
+    return { ok: true, json: async () => structuredClone(result) };
+  }
+  const document = Object.assign(new EventTarget(), {
+    getElementById: $, createElement: () => new Element(), createDocumentFragment: () => new Element(),
+    createTextNode: (textContent) => ({ textContent }), documentElement: new Element(),
+  });
+  runInNewContext(readFileSync(join(APP_DIR, "app.js"), "utf8"), {
+    window: { addEventListener() {}, ProviderHealthApi: { apiFetch: request, readModelCatalog }, isSecureContext: true, scrollTo() {} },
+    document, navigator: { clipboard: { writeText: (text) => copies.push(text) } },
+    URLSearchParams, location: { search: "" }, AbortSignal,
+    setTimeout(fn) {
+      const timer = { fn };
+      timers.add(timer);
+      return timer;
+    },
+    clearTimeout(timer) { timers.delete(timer); },
+  }, { filename: "app.js" });
+  await flush();
+  assert.equal($("service-notice").hidden, true, $("service-message").textContent);
+  async function poll() {
+    assert.equal(timers.size, 1, "页面应只安排一次状态读取");
+    const [next] = timers;
+    timers.delete(next);
+    await next.fn();
+    await flush();
+  }
+  return { $, filters, requests, copies, data, poll };
+}
+
+test("结果管理：搜索或状态筛选取消隐藏选择与旧确认，复制、启停和移除只发送可见 ID", async () => {
+  for (const action of ["disable", "enable", "remove"]) {
+    const off = action === "enable";
+    const path = action === "remove" ? "api/provider/remove" : "api/provider/disable";
+    const results = [{ id: "alpha", status: "ok" }, { id: "beta", status: "network" }];
+    const { $, filters, requests, copies } = await openDashboard({
+      state: { running: false, results },
+      providers: results.map(({ id }) => ({ id, off, modelCount: 0 })),
+      respond: (url, body) => url === path ? { off: body.off } : undefined,
+    });
+    const button = $(action === "remove" ? "result-bulk-remove" : "result-bulk-disable");
+    const posts = () => requests.filter((r) => r.path.startsWith("api/provider/"));
+    $("result-select-all").click();
+    button.click();
+    assert.match(button.textContent, /再点一次确认.+\(2\)/);
+    if (action === "remove") $("run-search").input("beta");
+    else filters.bad.click();
+    assert.equal($("result-selected").textContent, "已选 1 / 当前 1 个");
+    button.click();
+    assert.deepEqual(posts(), [], "改变范围后必须重新确认");
+    assert.match(button.textContent, /再点一次确认.+\(1\)/);
+    $("result-copy-ids").click();
+    assert.deepEqual(copies, ["beta"]);
+    $("run-search").input("no-such-provider");
+    assert.equal($("result-bar").hidden, true);
+    $("filter-empty-reset").click();
+    assert.equal($("result-selected").textContent, "已选 0 / 当前 2 个");
+    assert.equal($("result-copy-ids").disabled, true);
+    $("result-select-all").click();
+    $("run-search").input("beta");
+    button.click();
+    assert.deepEqual(posts(), []);
+    button.click();
+    await flush();
+    assert.deepEqual(posts(), [{ path, body: action === "remove" ? { id: "beta" } : { id: "beta", off: !off } }]);
+  }
+});
+
+test("检测设置：匹配批选保留其他勾选；启动刷新失败、供应商或指定模型消失时不发检测请求", async () => {
+  const ui = await openDashboard();
+  ui.$("provider-search").input("beta");
+  ui.$("pick-none").click();
+  assert.equal(ui.$("pick-count").textContent, "已选 1 / 共 2");
+  ui.$("pick-all").click();
+  assert.equal(ui.$("pick-count").textContent, "已选 2 / 共 2");
+  ui.$("pick-on").click();
+  ui.$("provider-reset").click();
+  assert.equal(ui.$("pick-count").textContent, "已选 1 / 共 2");
+  ui.data["api/providers"].providers.pop();
+  ui.$("run").click();
+  await flush();
+  assert.match(ui.$("picker-hint").textContent, /未启动检测.*供应商已变化/);
+  assert.ok(!ui.requests.some(({ path }) => path === "api/check"));
+
+  const { $, requests, data } = await openDashboard({ settings: { models: ["beta/chat"] } });
+  const catalog = data["api/providers"];
+  for (const next of [null, { providers: [{ id: "beta", modelCount: null }] }, catalog]) {
+    data["api/providers"] = next;
+    if (next === catalog) catalog.providers.pop();
+    $("run").click();
+    await flush();
+    assert.match($("picker-hint").textContent, /未启动检测/);
+    assert.equal($("msel-count").textContent, next === catalog ? "0" : "1");
+    assert.ok(!requests.some(({ path }) => path === "api/check"));
+  }
+  assert.match($("picker-hint").textContent, /指定模型已变化/);
+});
+
+test("启动响应丢失和轮询断线：只重读状态，不重发指定模型检测", async () => {
+  const { $, requests, poll, data } = await openDashboard({
+    settings: { models: ["beta/chat"], modelScope: "enabled", mode: "representative" },
+    respond(path) { if (path === "api/check") throw new Error("offline"); },
+  });
+  $("run").click();
+  await flush();
+  data["api/state"] = null;
+  await poll();
+  assert.equal($("service-notice").hidden, false);
+  data["api/state"] = { running: true, modelFilter: ["beta/chat"], mode: "selected" };
+  await poll();
+  assert.match($("run-summary").textContent, /指定 1 个模型.*检测中/);
+  data["api/state"].running = false;
+  await poll();
+  assert.equal($("service-notice").hidden, true);
+  assert.equal(requests.filter(({ path }) => path === "api/state").length, 4, "初次加载、断线、恢复和完成各读一次状态");
+  assert.equal($("run").disabled, false);
+  assert.deepEqual(requests.filter(({ path }) => path === "api/check").map(({ body }) => body), [
+    { mode: "selected", models: ["beta/chat"], providerScope: "enabled", timeoutMs: 30000 },
+  ]);
+});
+
+test("实时结果、页脚与历史列表和详情：范围、状态和计数在重启恢复及旧记录中一致", async (t) => {
+  const dir = makeEmptyConfigDir(t);
+  const results = [{ id: "alpha", status: "partial" }, { id: "beta", status: "interrupted" }];
+  const selected = ["alpha", "beta"];
+  for (const [scope, fields] of [
+    ["全量检测", { selected: null }],
+    ["指定 2 个供应商", { selected }],
+    ["指定 3 个模型", { selected, modelFilter: ["alpha/chat", "alpha/code", "beta/chat"], providerScope: "enabled" }],
+  ]) {
+    const state = { running: false, mode: "selected", results, ...fields };
+    const record = _internal.buildRecord(state, state.selected);
+    writeFileSync(_internal.snapshotFile(dir), JSON.stringify({ record: { ...record, results: [
+      { id: "alpha", models: [{ status: "ok" }, { status: "pending" }] }, { id: "beta", status: "pending" },
+    ] } }));
+    const recovered = _internal.recoverInterrupted(dir);
+    assert.deepEqual(recovered.results.map((r) => r.status), ["partial", "interrupted"]);
+    for (const history of [record, recovered]) {
+      const { $ } = await openDashboard({ state, record: history });
+      assert.equal($("run-summary").textContent, scope + " · 逐个模型");
+      assert.ok($("foot").textContent.includes("范围：" + scope));
+      const row = $("history-tbody").children[0].children[0];
+      assert.equal(row.children[2].textContent, $("run-summary").textContent);
+      assert.equal(row.children[3].textContent, "可用 0部分 1异常 1停用 0");
+      row.click();
+      await flush();
+      assert.ok($("detail-meta").textContent.includes("范围" + scope));
+      for (const prefix of ["c", "d"]) {
+        const counts = ["total", "ok", "partial", "bad", "idle"].map((key) => $(`${prefix}-${key}`).textContent);
+        assert.deepEqual(counts, ["2", "0", "1", "1", "0"]);
+      }
+      $("filter-bad").click();
+      assert.match($("d-tbody").textContent, /已中断/);
+      assert.doesNotMatch($("d-tbody").textContent, /部分可用/);
+    }
+  }
+  const legacy = _internal.normalizeRecord({ id: "legacy-12345678", results: [{ id: "alpha", status: "ok" }] });
+  const { $ } = await openDashboard({ record: legacy });
+  assert.match($("history-tbody").textContent, /全量检测 · 快速.*可用 1/);
 });

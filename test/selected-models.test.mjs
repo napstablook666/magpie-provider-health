@@ -1561,11 +1561,8 @@ test("前端静态检查（粒度与 partial）：粒度切换控件、5 张卡�
   assert.ok(appJs.includes("btn.disabled = running"), "运行中应禁用粒度按钮");
   assert.ok(appJs.includes("将逐个检测 "), "预估文案应含「将逐个检测 N 个供应商已勾选的 M 个模型」");
   assert.ok(appJs.includes("每个供应商只测 1 个代表模型"), "预估文案应含快速模式说法");
-  // modelCount 含非文本模型（生图 / 语音），是请求量的上界，提示行必须点明非文本模型会被跳过
-  assert.ok(
-    appJs.includes("（生图 / 语音等非文本模型会自动跳过）"),
-    "逐个检测的预估文案应说明非文本模型会被跳过（modelCount 是上界）",
-  );
+  assert.ok(appJs.includes('p.models.filter((m) => m.kind !== "nontext")'), "预估模型数应排除非文本模型");
+  assert.ok(appJs.includes("跳过生图、语音等非文本模型"), "预估文案应说明非文本模型会被跳过");
   assert.ok(appJs.includes("const payload = { mode: checkMode };"), "POST /api/check 的 body 应显式带 mode");
   assert.ok(appJs.includes("payload.providers = providers.filter"), "子集检测应带上选中的供应商 id");
   assert.ok(appJs.includes("Number.isFinite(p.modelCount)"), "前端应读取 /api/providers 的 modelCount");
@@ -1695,11 +1692,11 @@ test("前端静态回归（窄屏列类）：三类行的 td 列类与 thead 逐
     "两种 attempts 面板都应以 colSpan = 6 跨满整行",
   );
 
-  // ---- 6. 窄屏规则仍按列类隐藏（守住「隐藏哪一列」与上面类名的一致性）----
-  assert.match(css, /\.result-tbl th\.c-model,\s*\.result-tbl td\.c-model\s*\{[^}]*display:\s*none/, "窄屏应隐藏模型列（表头 + 行）");
+  // 窄屏把表格转为上下排列的结果卡片，供应商名、模型名和状态不能互相挤占。
+  assert.match(css, /\.result-tbl tr\.row,\s*\.result-tbl tr\.model-row\s*\{[^}]*display:\s*grid/);
+  assert.match(css, /\.result-tbl td\.c-name,\s*\.result-tbl td\.c-model\s*\{[^}]*grid-column:\s*2/);
   assert.match(css, /\.history-tbl th\.col-scope,\s*\.history-tbl td\.col-scope\s*\{[^}]*display:\s*none/, "窄屏应隐藏历史「范围」列（表头 + 行）");
-  // 窄屏把模型名放进「供应商」列、占位列隐藏
-  assert.match(css, /\.result-tbl tr\.model-row td\.model-name\s*\{[^}]*display:\s*table-cell/, "窄屏应把模型名显示在供应商列");
+  assert.doesNotMatch(css, /\.result-tbl td\.c-model\s*\{[^}]*display:\s*none/, "窄屏应保留主行的模型名称和可用数");
   assert.match(css, /\.result-tbl tr\.model-row td\.spacer\s*\{[^}]*display:\s*none/, "窄屏应隐藏模型子行占位列");
 });
 
@@ -1735,12 +1732,12 @@ test("前端样式（partial 与模型子行）：partial 色系、粒度控件�
   assert.match(css, /\.model-attempts td\.sub-cell\s*\{[^}]*padding-left/, "模型级 attempts 应有更深的缩进");
 
   // 窄屏：隐藏模型子行占位列，避免横向溢出
-  const narrowStart = css.indexOf("@media (max-width: 720px)");
-  assert.notEqual(narrowStart, -1, "缺少 720px 窄屏媒体查询");
+  const narrowStart = css.indexOf("@media (max-width: 990px)");
+  assert.notEqual(narrowStart, -1, "缺少结果卡片布局的媒体查询");
   const narrowEnd = css.indexOf("@media (prefers-reduced-motion", narrowStart);
   const narrow = css.slice(narrowStart, narrowEnd === -1 ? undefined : narrowEnd);
   assert.match(narrow, /tr\.model-row td\.spacer\s*\{[^}]*display:\s*none/, "窄屏应隐藏模型子行的占位列");
-  assert.match(narrow, /\.result-tbl tr\.model-row td\.model-name\s*\{[^}]*display:\s*table-cell/, "窄屏下模型名仍应显示");
+  assert.match(narrow, /\.result-tbl tr\.model-row td\.model-name\s*\{[^}]*overflow-wrap:\s*anywhere/, "窄屏下长模型名应换行显示");
   assert.match(narrow, /\.nested\s*\{[^}]*margin-left:\s*0/, "窄屏下嵌套面板应去掉左侧缩进");
 });
 

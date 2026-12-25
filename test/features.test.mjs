@@ -900,7 +900,7 @@ test("前端静态检查：app.js 语法通过、无弹窗、无 innerHTML 注�
   }
 
   // 关键 UI 文案
-  for (const kw of ["检测历史", "检测范围", "一键检测", "全选", "仅启用", "清空", "本次结果"]) {
+  for (const kw of ["检测历史", "检测设置", "一键检测", "全选", "仅启用", "清空", "本次结果"]) {
     assert.ok(html.includes(kw), `index.html 缺少文案「${kw}」`);
   }
   const ui = html + "\n" + appJs;
@@ -1101,7 +1101,7 @@ test("文档一致性：版本号 0.1.2、CHANGELOG 0.1.2 / 0.1.1 / 0.1.0 三段
     ]) {
       assert.ok(text.includes(f), `${name} 的目录树应列出 ${f}`);
     }
-    const countText = name === "README.md" ? "178 个用例" : "178 cases";
+    const countText = name === "README.md" ? "182 个用例" : "182 cases";
     assert.ok(text.includes(countText), `${name} 应写明「${countText}」`);
   }
   // 两张 SVG 真实存在、纯文本、无脚本 / 外链 / 位图；docs/ 下只有这两张图
