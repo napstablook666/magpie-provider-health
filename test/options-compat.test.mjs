@@ -482,7 +482,7 @@ test("单元：fetchModels / providerListPayload 直接调用（正常 / 故障 
 
 test("模型目录：默认 deadline 放宽且调用方可控，超时与格式错误不再混淆", async (t) => {
   assert.equal(MODELS_TIMEOUT_MS, 30000, "模型目录 deadline 应与服务默认超时协调为 30 秒");
-  const gateway = await createMockGateway({ models: MF_MODELS, modelsDelay: 1500 });
+  const gateway = await createMockGateway({ models: MF_MODELS, modelsDelay: 9000 });
   t.after(() => gateway.close());
   const base = `http://127.0.0.1:${gateway.port}`;
 
