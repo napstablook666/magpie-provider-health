@@ -264,6 +264,46 @@ test("模型勾选通过 CLI setter 保存，并读回校验成功、超时落�
   }
 });
 
+test("指定模型追加保留混合格式的旧勾选，无法完整表达或读回时报告失败", async (t) => {
+  const configDir = mkdtempSync(join(tmpdir(), "provider-health-mixed-"));
+  t.after(() => rmSync(configDir, { recursive: true, force: true }));
+  const file = join(configDir, "providers.json");
+  const put = (models) => writeFileSync(file, JSON.stringify({ providers: { a: { models } } }));
+  put([{ id: "keep" }, "old"]);
+  writeFileSync(join(configDir, "plugin-providers.json"), JSON.stringify({ a: { models: [{ model: "new" }] } }));
+  const runner = new Runner({ configDir, options: { auto: false, mode: "target", targetModels: ["new"] } });
+  runner.load({ dry: true });
+  assert.deepEqual(runner.buildPlan()[0].candidates, ["keep", "old", "new"]);
+  const calls = [];
+  let readback = [{ ID: "keep" }, "old", { model: "new" }];
+  runner._cli = async (args) => {
+    calls.push(args);
+    if (args[1] === "set") put(readback);
+    return { code: 0, stdout: "✓ chat 1 ms · new", stderr: "" };
+  };
+  runner.startRun();
+  await runner.runPromise;
+  assert.deepEqual(calls, [["provider", "test", "a", "new"], ["provider", "set", "a", "models=keep,old,new"]]);
+  const summary = runner.getState().last.providers[0];
+  assert.deepEqual(summary.oldPicks, ["keep", "old"]);
+  assert.deepEqual(summary.newPicks, ["keep", "old", "new"]);
+  assert.equal(summary.changed, true);
+
+  for (const unsafe of [[{}, "old"], [{ id: "keep", weight: 2 }], ["bad,id"], { keep: true }]) {
+    put(unsafe);
+    runner.startRun();
+    await runner.runPromise;
+    const failed = runner.getState().last.providers[0];
+    assert.equal(failed.status, "save_failed");
+    assert.match(failed.error, /无法|不是列表/);
+    assert.deepEqual(JSON.parse(readFileSync(file)).providers.a.models, unsafe);
+  }
+  assert.equal(calls.filter((args) => args[1] === "set").length, 1);
+  put(["old"]);
+  readback = ["old", "new", {}];
+  assert.match((await runner._savePicks("a", ["old", "new"])).error, /无法识别/);
+});
+
 test("自动体检与并行补测共享模型并发上限，按运行隔离取消、明细与写锁", async (t) => {
   const configDir = mkdtempSync(join(tmpdir(), "provider-health-pool-"));
   t.after(() => rmSync(configDir, { recursive: true, force: true }));
