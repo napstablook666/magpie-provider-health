@@ -347,6 +347,7 @@ Restart the plugin host (or toggle the plugin off and on in magpie) for a new po
 | `POST` | `/api/check` | Start a check (optional body `{ "providers": ["id", ...], "mode": "selected" \| "representative", "timeoutMs": 30000, "models": ["provider/model", ...], "providerScope": "all" \| "enabled" }`); returns `409` while a check is running |
 | `POST` | `/api/provider/fallback` | `{ id }`: recheck all candidate models for one enabled provider. Returns `202` and a `runId`. Different providers can run concurrently. |
 | `GET` | `/api/provider/fallback` | Use `?runId=…` for progress, summary and model details, or omit it to list active and completed rechecks. |
+| `POST` | `/api/auto/cancel` | `{ runId }` cancels only that recheck. An empty body or `{}` cancels only the regular automatic run. Invalid IDs do not affect other jobs. After disconnecting, read progress with the same `runId`. |
 | `POST` | `/api/provider/disable` | `{ id, off }`: `true` disables the provider (default); `false` enables it. |
 | `POST` | `/api/provider/remove` | `{ id }`: remove an ordinary provider or hide a plugin or account provider. |
 | `POST` | `/api/models/remove` | `{ confirmed: true, items: [{ providerId, modelId }] }`: remove only the specified picks, keeping the candidate catalog. Returns `removed` and `skipped`. |
@@ -580,7 +581,7 @@ magpie-provider-health/
 
 ### Test coverage
 
-Eight test files, 184 cases, all run with `node --test` (plus one real-browser smoke pass over rendering and interaction):
+Eight test files, 186 cases, all run with `node --test` (plus one real-browser smoke pass over rendering and interaction):
 
 - **Unit tests** (`test/plugin.test.mjs`) — mapping HTTP status codes and error messages to statuses; model selection priority.
 - **End-to-end** (`test/plugin.test.mjs`) — local mock gateway covering every status and result ordering.

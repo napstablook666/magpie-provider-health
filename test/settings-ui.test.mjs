@@ -21,6 +21,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startService, _internal } from "../lib/server.mjs";
+import { Runner } from "../lib/auto-runner.mjs";
 import dashboardApi from "../app/api-url.cjs";
 const { apiFetch, readModelCatalog, resolveApiUrl } = dashboardApi;
 
@@ -1914,6 +1915,7 @@ async function openDashboard({ state, record, settings, providers, respond } = {
     style = {};
     classList = { add() {}, remove() {}, toggle() {}, contains: () => false };
     children = [];
+    get childNodes() { return this.children; }
     options = [];
     text = "";
     get textContent() { return this.text + this.children.map((el) => el.textContent).join(""); }
@@ -1947,6 +1949,7 @@ async function openDashboard({ state, record, settings, providers, respond } = {
     "api/providers": { providers: providers ?? ["alpha", "beta"].map((id) => ({ id, modelCount: 1, models: [{ id: id + "/chat" }] })) },
     "api/settings": { settings },
     "api/model-catalog": { models: [] },
+    "api/provider/fallback": { active: [] },
     "api/state": state ?? { running: false, results: [] },
     "api/history": { items: record ? [_internal.toHistorySummary(record)] : [] },
   };
@@ -1985,6 +1988,131 @@ async function openDashboard({ state, record, settings, providers, respond } = {
   return { $, filters, requests, copies, data, poll };
 }
 
+test("HTTP 补测按 runId 隔离取消：A 停止写入，B 正常保存，无 ID 仅取消普通任务", async (t) => {
+  const dir = makeConfigDir(t, { alpha: { models: [] }, beta: { models: [] } });
+  writeFileSync(join(dir, "plugin-providers.json"), JSON.stringify({ alpha: { models: ["x"] }, beta: { models: ["y"] } }));
+  const file = join(dir, "providers.json");
+  const writes = [];
+  let release;
+  let blocked = new Promise((resolve) => { release = resolve; });
+  t.mock.method(Runner.prototype, "_cli", async ([, action, id, value]) => {
+    if (action === "test") {
+      await blocked;
+      return { code: 0, stdout: `✓ chat 1 ms · ${value}`, stderr: "" };
+    }
+    writes.push([action, id, value]);
+    const doc = JSON.parse(readFileSync(file));
+    doc.providers[id].models = value.slice("models=".length).split(",");
+    writeFileSync(file, JSON.stringify(doc));
+    return { code: 0, stdout: "", stderr: "" };
+  });
+  const { url } = await startServiceFor(t, dir);
+  const post = async (path, body, status) => {
+    const res = await fetch(url + "api/" + path, { method: "POST", body: JSON.stringify(body) });
+    assert.equal(res.status, status);
+    return res.json();
+  };
+  const read = async (path) => (await fetch(url + "api/" + path)).json();
+  const progress = (id) => read("provider/fallback?runId=" + id);
+  try {
+    const a = await post("provider/fallback", { id: "alpha" }, 202);
+    const b = await post("provider/fallback", { id: "beta" }, 202);
+    assert.equal((await read("auto/state")).state.run, null);
+    assert.equal((await post("auto/cancel", {}, 200)).ok, false);
+    await post("auto/cancel", { runId: "" }, 400);
+    await post("auto/cancel", { runId: "unknown" }, 404);
+    assert.equal((await progress(a.runId)).cancelRequested, false);
+    assert.equal((await post("auto/cancel", { runId: a.runId }, 200)).providerId, "alpha");
+    assert.equal((await progress(a.runId)).cancelRequested, true);
+    assert.equal((await progress(b.runId)).cancelRequested, false);
+    release();
+    await flush();
+    assert.equal((await progress(a.runId)).status, "cancelled");
+    assert.equal((await progress(b.runId)).status, "done");
+    assert.deepEqual(writes, [["set", "beta", "models=y"]]);
+    assert.deepEqual(JSON.parse(readFileSync(file)).providers, { alpha: { models: [] }, beta: { models: ["y"] } });
+
+    blocked = new Promise((resolve) => { release = resolve; });
+    const main = await post("auto/run", {}, 202);
+    await post("auto/cancel", { runId: a.runId }, 404);
+    assert.equal((await read("auto/state")).state.run.id, main.runId);
+    assert.equal((await post("auto/cancel", {}, 200)).ok, true);
+    release();
+    await flush();
+    assert.equal((await read("auto/state")).state.last.status, "cancelled");
+    assert.equal(writes.length, 1);
+  } finally {
+    release();
+    await flush();
+  }
+});
+
+function descendants(node) {
+  return [node, ...(node.children || []).flatMap(descendants)];
+}
+
+test("补测卡片只取消 A，断线重读进度，重载接回 B，结束前不能关闭卡片", async () => {
+  const results = ["alpha", "beta"].map((id) => ({ id, status: "network" }));
+  const state = { running: false, modelFilter: ["chat"], results };
+  const active = [];
+  let offline = false;
+  const respond = (path, body) => {
+    if (path === "api/provider/fallback" && !body) {
+      if (offline) throw new Error("offline");
+      return { active };
+    }
+    if (path === "api/provider/fallback") {
+      const item = { providerId: body.id, runId: body.id + "-run", running: true };
+      active.push(item);
+      if (body.id === "beta") {
+        offline = true;
+        throw new Error("启动响应丢失");
+      }
+      return item;
+    }
+    if (path === "api/auto/cancel") return { ok: true, runId: body.runId };
+    if (path.startsWith("api/provider/fallback?")) {
+      if (offline) throw new Error("offline");
+      return active.find((item) => path.endsWith(item.runId));
+    }
+  };
+  const { $, poll, requests } = await openDashboard({ state, respond });
+  const panel = $("fallback-panel");
+  const buttons = (node, label) => descendants(node).filter((el) => el.text === label);
+  for (const id of ["alpha", "beta"]) {
+    buttons($("tbody"), "检测全部模型")[0].click();
+    await flush();
+    assert.match(panel.textContent, new RegExp(id));
+  }
+  assert.match(panel.textContent, /正在重读补测列表/);
+  offline = false;
+  await poll();
+  assert.equal(buttons(panel, "取消补测").length, 2);
+  assert.equal(buttons(panel, "×").length, 0);
+  buttons(panel, "取消补测")[0].click();
+  await flush();
+  assert.match(panel.textContent, /alpha.*取消中.*beta/);
+  assert.equal(buttons(panel, "取消补测")[0].disabled, true);
+  assert.equal(buttons(panel, "取消补测")[1].disabled, false);
+  offline = true;
+  await poll();
+  assert.match(panel.textContent, /正在重试/);
+  offline = false;
+  Object.assign(active[0], { running: false, status: "cancelled", summary: { status: "cancelled" } });
+  await poll();
+  assert.match(panel.textContent, /alpha.*已取消.*beta/);
+  assert.doesNotMatch(panel.textContent, /正在重试|所有已测模型均不可用/);
+  active.shift();
+  const reopened = await openDashboard({ state, respond });
+  assert.match(reopened.$("fallback-panel").textContent, /beta.*取消补测/);
+  Object.assign(active[0], { running: false, status: "done", summary: { ok: 1 } });
+  await reopened.poll();
+  assert.match(reopened.$("fallback-panel").textContent, /beta.*已完成/);
+  assert.deepEqual([...requests, ...reopened.requests].filter((r) => r.body).map((r) => r.body), [
+    { id: "alpha" }, { id: "beta" }, { runId: "alpha-run" },
+  ]);
+});
+
 test("结果管理：搜索或状态筛选取消隐藏选择与旧确认，复制、启停和移除只发送可见 ID", async () => {
   for (const action of ["disable", "enable", "remove"]) {
     const off = action === "enable";
@@ -1996,7 +2124,7 @@ test("结果管理：搜索或状态筛选取消隐藏选择与旧确认，复�
       respond: (url, body) => url === path ? { off: body.off } : undefined,
     });
     const button = $(action === "remove" ? "result-bulk-remove" : "result-bulk-disable");
-    const posts = () => requests.filter((r) => r.path.startsWith("api/provider/"));
+    const posts = () => requests.filter((r) => r.body && r.path.startsWith("api/provider/"));
     $("result-select-all").click();
     button.click();
     assert.match(button.textContent, /再点一次确认.+\(2\)/);

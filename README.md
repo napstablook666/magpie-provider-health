@@ -347,6 +347,7 @@ magpie plugin options github:napstablook666/magpie-provider-health '{"port":3498
 | `POST` | `/api/check` | 启动检测（可选请求体 `{ "providers": ["id", ...], "mode": "selected" \| "representative", "timeoutMs": 30000, "models": ["provider/model", ...], "providerScope": "all" \| "enabled" }`）；正在检测时返回 `409` |
 | `POST` | `/api/provider/fallback` | `{ id }`：补测单个启用供应商的全部候选模型。返回 `202` 和 `runId`；不同供应商可并行补测 |
 | `GET` | `/api/provider/fallback` | 指定 `?runId=…` 读取该次补测的进度、汇总和模型明细；不指定则列出进行中与已完成的补测 |
+| `POST` | `/api/auto/cancel` | `{ runId }` 仅取消对应补测；空请求或 `{}` 只取消普通自动体检。无效 ID 不会取消其他任务。断线后按原 `runId` 重读进度 |
 | `POST` | `/api/provider/disable` | `{ id, off }`：`true` 停用（默认），`false` 启用 |
 | `POST` | `/api/provider/remove` | `{ id }`：移除普通供应商，插件和账号类供应商只隐藏 |
 | `POST` | `/api/models/remove` | `{ confirmed: true, items: [{ providerId, modelId }] }`：仅移除指定供应商的对应勾选，保留候选目录；返回 `removed` 和 `skipped` |
@@ -578,7 +579,7 @@ magpie-provider-health/
 
 ### 测试覆盖
 
-共 8 个测试文件、184 个用例，全部通过 `node --test` 运行（另有一次真实浏览器冒烟验证，覆盖页面渲染与交互）：
+共 8 个测试文件、186 个用例，全部通过 `node --test` 运行（另有一次真实浏览器冒烟验证，覆盖页面渲染与交互）：
 
 - **单元测试**（`test/plugin.test.mjs`）：HTTP 状态码与报错文案到各状态的映射；模型选型优先级。
 - **端到端测试**（`test/plugin.test.mjs`）：本地模拟网关，覆盖全部状态分类与结果顺序。

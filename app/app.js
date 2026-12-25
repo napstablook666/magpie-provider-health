@@ -2079,46 +2079,110 @@
     refreshRunView();
   }
 
+  async function readFallbackProgress(fb) {
+    try {
+      const res = await apiFetch("api/provider/fallback?runId=" + encodeURIComponent(fb.runId), {
+        cache: "no-store", signal: AbortSignal.timeout(10000),
+      });
+      const body = await res.json();
+      if (res.status === 404 && body.error === "not_found") {
+        fb.running = false;
+        fb.finished = true;
+        fb.error = "补测记录已不存在，无法确认结果。";
+        fb.summary = null;
+        return;
+      }
+      if (!res.ok || body.runId !== fb.runId || typeof body.running !== "boolean") {
+        throw new Error(body.message || "进度响应无效");
+      }
+      fb.connectionError = "";
+      fb.error = "";
+      fb.phase = body.phase || fb.phase;
+      fb.cancelRequested ||= body.cancelRequested === true;
+      fb.progress = body.progress || fb.progress;
+      fb.summary = body.summary || fb.summary;
+      if (Array.isArray(body.models)) fb.models = body.models;
+      if (body.backup) fb.backup = body.backup;
+      if (!body.running) {
+        fb.running = false;
+        fb.finished = true;
+        fb.status = body.status;
+        fb.error = body.error || "";
+        return true;
+      }
+    } catch (error) {
+      fb.connectionError = "读取补测进度失败，正在重试：" + errText(error);
+    }
+  }
+
   function scheduleFallbackPoll() {
     if (fallbackPollTimer) return;
     fallbackPollTimer = setTimeout(async () => {
+      if ([...fallbackJobs.values()].some((fb) => fb.awaitingId)) await restoreFallbacks();
+      const live = [...fallbackJobs.values()].filter((fb) => fb.running && fb.runId);
+      const finished = await Promise.all(live.map(readFallbackProgress));
       fallbackPollTimer = null;
-      let anyRunning = false;
-      for (const fb of fallbackJobs.values()) {
-        if (!fb.running || !fb.runId) continue;
-        anyRunning = true;
-        try {
-          const res = await apiFetch("api/provider/fallback?runId=" + encodeURIComponent(fb.runId), { cache: "no-store" });
-          const body = await res.json().catch(() => ({}));
-          if (!res.ok) throw new Error(body.message || body.error || "HTTP " + res.status);
-          fb.phase = body.phase || fb.phase;
-          if (body.progress) fb.progress = body.progress;
-          if (body.summary) fb.summary = body.summary;
-          if (Array.isArray(body.models)) fb.models = body.models;
-          if (body.backup) fb.backup = body.backup;
-          if (body.running === false) {
-            fb.running = false;
-            fb.finished = true;
-            fb.status = body.status || "done";
-            fb.error = body.error || "";
-            fb.canRemove = fallbackCanRemove(fb.summary);
-            try {
-              await refreshProviders();
-            } catch {
-              // 忽略刷新错误
-            }
-            loadModelCatalog();
-          }
-        } catch (e) {
-          fb.running = false;
-          fb.finished = true;
-          fb.error = "读取补测进度失败：" + errText(e);
-        }
-      }
       renderFallbackPanel();
       refreshRunView();
-      if (anyRunning) scheduleFallbackPoll();
+      if ([...fallbackJobs.values()].some((fb) => fb.running && (fb.runId || fb.awaitingId))) scheduleFallbackPoll();
+      if (finished.some(Boolean)) {
+        refreshProviders();
+        loadModelCatalog();
+      }
     }, 800);
+  }
+
+  async function cancelFallback(fb) {
+    if (!fb.running || !fb.runId || fb.cancelRequested || fb.cancelling) return;
+    fb.cancelling = true;
+    renderFallbackPanel();
+    try {
+      const res = await apiFetch("api/auto/cancel", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ runId: fb.runId }), signal: AbortSignal.timeout(10000),
+      });
+      const body = await res.json();
+      if (!res.ok || !body.ok || body.runId !== fb.runId) throw new Error(body.message || "未收到取消确认");
+      fb.cancelRequested = true;
+      fb.error = "";
+    } catch (error) {
+      if (fb.running) fb.error = "取消请求未确认，正在核对进度：" + errText(error);
+    } finally {
+      fb.cancelling = false;
+      renderFallbackPanel();
+      if (fb.running) scheduleFallbackPoll();
+    }
+  }
+
+  // 重新打开页面时只接回在跑的任务，不重发启动请求。
+  async function restoreFallbacks() {
+    try {
+      const res = await apiFetch("api/provider/fallback", { cache: "no-store", signal: AbortSignal.timeout(10000) });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const { active } = await res.json();
+      if (!Array.isArray(active)) throw new Error("补测任务列表无效");
+      for (const item of active) {
+        const previous = fallbackJobs.get(item.providerId);
+        if (!item.runId || (previous?.running && !previous.awaitingId) || previous?.runId === item.runId) continue;
+        fallbackJobs.set(item.providerId, { ...item, running: true, name: item.summary?.name || item.providerId });
+      }
+      for (const fb of fallbackJobs.values()) {
+        if (!fb.awaitingId) continue;
+        fb.awaitingId = false;
+        fb.running = false;
+        fb.finished = true;
+        fb.error = "未找到运行中的补测，无法确认启动结果。";
+      }
+      if (active.length) scheduleFallbackPoll();
+    } catch (error) {
+      for (const fb of fallbackJobs.values()) {
+        if (!fb.awaitingId) continue;
+        fb.connectionError = "启动响应未确认，正在重读补测列表：" + errText(error);
+        scheduleFallbackPoll();
+      }
+    }
+    renderFallbackPanel();
+    refreshRunView();
   }
 
   async function startFallback(providerId, providerName) {
@@ -2151,16 +2215,24 @@
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ id: providerId }),
+        signal: AbortSignal.timeout(10000),
       });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body.message || body.error || "HTTP " + res.status);
-      fb.runId = body.runId || "";
-      fb.totalModels = body.totalModels || 0;
-      scheduleFallbackPoll();
-    } catch (e) {
-      fb.running = false;
-      fb.finished = true;
-      fb.error = errText(e);
+      const body = await res.json();
+      if (!res.ok && res.status !== 409) {
+        fb.running = false;
+        fb.finished = true;
+        fb.error = body.message || body.error || "HTTP " + res.status;
+      } else if (!body.runId) {
+        throw new Error("启动响应缺少补测 ID");
+      } else {
+        fb.runId = body.runId;
+        fb.totalModels = body.totalModels || 0;
+        scheduleFallbackPoll();
+      }
+    } catch {
+      fb.awaitingId = true;
+      // 启动响应也可能丢失，先按供应商查找仍在进行的任务。
+      await restoreFallbacks();
     } finally {
       fallbackStarting.delete(providerId);
     }
@@ -2433,11 +2505,18 @@
       return wrap;
     }
     if (fb && fb.running) {
-      addBtn("检测全部模型中…", "mini", null, true);
+      addBtn(fb.cancelRequested ? "正在取消补测…" : "检测全部模型中…", "mini", null, true);
       return wrap;
     }
     if (fb && fb.finished) {
       const summary = fb.summary;
+      if (fb.status === "cancelled") {
+        const note = document.createElement("span");
+        note.textContent = "补测已取消";
+        wrap.appendChild(note);
+        addBtn("重新检测全部模型", "mini", () => startFallback(r.id, r.name));
+        return wrap;
+      }
       if (!summary && fb.error) {
         const note = document.createElement("span");
         note.className = "fallback-note error";
@@ -2495,20 +2574,29 @@
       const badge = document.createElement("span");
       const saveFailed = fb.summary && fb.summary.status === "save_failed";
       badge.className = "fallback-badge" + (fb.running ? " running" : fb.error || saveFailed ? " error" : " done");
-      badge.textContent = fb.running ? (fb.phase === "refresh" ? "刷新目录中" : "检测全部模型中") : fb.removed ? "已移除" : saveFailed ? "保存失败" : fb.error ? "失败" : "已完成";
+      const cancelling = fb.cancelling || fb.cancelRequested;
+      if (fb.running) badge.textContent = cancelling ? "取消中" : fb.phase === "refresh" ? "刷新目录中" : "检测全部模型中";
+      else badge.textContent = fb.removed ? "已移除" : fb.status === "cancelled" ? "已取消" : saveFailed ? "保存失败" : fb.error ? "失败" : "已完成";
       head.appendChild(badge);
-      const close = document.createElement("button");
-      close.type = "button";
-      close.className = "fallback-close";
-      close.title = "关闭这条补测记录";
-      close.setAttribute("aria-label", "关闭补测记录");
-      close.textContent = "×";
-      close.addEventListener("click", () => {
-        fallbackJobs.delete(fb.providerId);
-        renderFallbackPanel();
-        refreshRunView();
-      });
-      head.appendChild(close);
+      const control = document.createElement("button");
+      control.type = "button";
+      if (fb.running) {
+        control.className = "mini danger";
+        control.textContent = "取消补测";
+        control.disabled = !fb.runId || Boolean(cancelling);
+        control.addEventListener("click", () => cancelFallback(fb));
+      } else {
+        control.className = "fallback-close";
+        control.title = "关闭这条补测记录";
+        control.setAttribute("aria-label", "关闭补测记录");
+        control.textContent = "×";
+        control.addEventListener("click", () => {
+          fallbackJobs.delete(fb.providerId);
+          renderFallbackPanel();
+          refreshRunView();
+        });
+      }
+      head.appendChild(control);
       card.appendChild(head);
 
       const summary = fb.summary;
@@ -2526,13 +2614,20 @@
 
       const msg = document.createElement("div");
       msg.className = "fallback-msg";
-      if (fb.error) {
+      if (fb.running && fb.connectionError) {
+        msg.textContent = fb.connectionError;
+        msg.classList.add("warn");
+      } else if (fb.running && cancelling) {
+        msg.textContent = "正在停止该供应商的补测，等待确认…";
+      } else if (fb.error) {
         msg.textContent = fb.error;
         msg.classList.add("error");
       } else if (fb.removed) {
         msg.textContent = (fb.removeMode === "hidden" ? "已隐藏该供应商" : "已移除该供应商") + (fb.backup ? "；已备份 providers.json：" + fb.backup : "");
       } else if (fb.running) {
         msg.textContent = fb.phase === "refresh" ? "正在刷新该供应商的模型目录…" : "正在逐个检测该供应商的全部候选模型…";
+      } else if (fb.status === "cancelled") {
+        msg.textContent = summary?.changed ? "补测已取消，取消前已保存勾选。" : "补测已取消。";
       } else if (summary) {
         if (summary.status === "save_failed") {
           msg.textContent = "检测到 " + ok + " 个可用模型，但保存勾选失败。" + (summary.error || "");
@@ -2563,7 +2658,7 @@
       if (!fb.running && fb.finished && !fb.removed) {
         const offNow = providerIsOff(fb.providerId);
         actions.appendChild(providerToggleButton(fb.providerId, offNow));
-        if (fallbackCanRemove(summary)) {
+        if (fb.status !== "cancelled" && fallbackCanRemove(summary)) {
           const rm = document.createElement("button");
           rm.type = "button";
           rm.className = "mini danger";
@@ -2827,6 +2922,7 @@
       initializing = false;
       loadModelCatalog();
       loadHistory();
+      restoreFallbacks();
     }
     picker.inert = false;
     panelRun.inert = false;
