@@ -805,6 +805,42 @@ test("端到端：初始 GET 返回默认值 + updatedAt:null；PUT 合法设置
   assert.notEqual(disk2.updatedAt, stamp, "第二次保存的 updatedAt 应更新");
 });
 
+test("自动设置落盘失败保留旧范围和下次调度，重试成功后重启仍按新范围运行", async (t) => {
+  const dir = makeConfigDir(t, { a: { models: ["x"] }, b: { models: ["y"] } });
+  const file = join(dir, "provider-auto-state.json");
+  mkdirSync(file);
+  const first = await startService({ port: 0, configDir: dir, log: () => {} });
+  const url = first.url + "api/auto/settings";
+  const patch = { auto: false, providers: ["a"], mode: "target", targetModels: ["x"] };
+  const save = () => fetch(url, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(patch) });
+  let saved;
+  try {
+    const before = await (await fetch(url)).json();
+    assert.equal(before.settings.auto, true);
+    assert.ok(before.settings.nextRunAt);
+    assert.equal(before.scope.providers, 2);
+    const failed = await save();
+    assert.equal(failed.status, 500);
+    assert.equal((await failed.json()).error, "save_failed");
+    assert.deepEqual(await (await fetch(url)).json(), before);
+    rmSync(file, { recursive: true });
+    const retry = await save();
+    assert.equal(retry.status, 200);
+    saved = await retry.json();
+    assert.equal(saved.ok, true);
+    assert.equal(saved.settings.auto, false);
+    assert.equal(saved.settings.nextRunAt, null);
+    assert.deepEqual(saved.settings.providers, ["a"]);
+    assert.equal(saved.scope.providers, 1);
+    assert.equal(saved.scope.mode, "target");
+    assert.deepEqual(saved.scope.targetModels, ["x"]);
+  } finally {
+    await first.close();
+  }
+  const next = await startServiceFor(t, dir);
+  assert.deepEqual(await (await fetch(next.url + "api/auto/settings")).json(), { settings: saved.settings, scope: saved.scope });
+});
+
 test("端到端：关闭服务后用同 configDir 重启，GET /api/settings 仍返回上次保存值（跨重启持久化）", async (t) => {
   const cfg = makeConfigDir(t);
   const first = await startService({ port: 0, configDir: cfg, log: () => {} });

@@ -323,6 +323,8 @@ test("自动体检与并行补测共享模型并发上限，按运行隔离取�
     active--;
     return { code: 0, stdout: `✓ chat 1 ms · ${model}`, stderr: "" };
   };
+  // 进度快照不可写不应像显式保存设置那样阻止运行。
+  mkdirSync(runner.stateFile);
   const started = runner.startRun();
   assert.equal(started.ok, true);
   assert.equal(started.runId, runner.getState().run.id);
@@ -332,6 +334,7 @@ test("自动体检与并行补测共享模型并发上限，按运行隔离取�
   const { last } = runner.getState();
   assert.equal(last.counts.modelsTested, 4);
   assert.equal(last.counts.modelsOk, 4);
+  rmSync(runner.stateFile, { recursive: true });
 
   starts.length = 0;
   peak = 0;

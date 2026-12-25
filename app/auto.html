@@ -1113,6 +1113,7 @@
       apply();
       toast("设置已保存");
     } catch (error) {
+      dirty = true;
       toast("保存失败：" + error.message, true);
     } finally {
       settingsVersion++;
@@ -1122,6 +1123,7 @@
   }
 
   async function startRun() {
+    if (dirty || saving) return;
     $("runBtn").disabled = true;
     try {
       await request("run", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
