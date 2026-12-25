@@ -15,6 +15,7 @@ import { startService, _internal } from "../lib/server.mjs";
 
 const {
   DEFAULT_TIMEOUT_MS,
+  MODELS_TIMEOUT_MS,
   MIN_TIMEOUT_MS,
   MAX_TIMEOUT_MS,
   parseTimeout,
@@ -117,16 +118,33 @@ function dispatchByModel(handlers, fallback = modelMismatch) {
 
 // 模拟网关：/v1/models 给出模型列表（可用 modelsRaw / modelsFail 造畸形与故障），其余路径交给 dispatch。
 // delay 可以是毫秒数或 (call) => 毫秒数，用来模拟慢供应商。
-function createMockGateway({ models = [], dispatch, delay = 0, modelsFail = false, modelsRaw = null } = {}) {
+function createMockGateway({
+  models = [],
+  dispatch,
+  delay = 0,
+  modelsFail = false,
+  modelsRaw = null,
+  modelsDelay = 0,
+  modelsContentType = "application/json",
+} = {}) {
   const calls = [];
   const server = http.createServer((req, res) => {
     if (req.method === "GET" && req.url === "/v1/models") {
-      if (modelsFail) {
-        res.writeHead(500, { "content-type": "application/json" });
-        return res.end(JSON.stringify({ error: { message: "models endpoint exploded" } }));
-      }
-      res.writeHead(200, { "content-type": "application/json" });
-      return res.end(modelsRaw != null ? modelsRaw : JSON.stringify({ object: "list", data: models }));
+      const sendModels = () => {
+        if (res.destroyed || res.writableEnded) return;
+        const status = modelsFail ? 500 : 200;
+        const body = modelsFail
+          ? JSON.stringify({ error: { message: "models endpoint exploded" } })
+          : String(modelsRaw != null ? modelsRaw : JSON.stringify({ object: "list", data: models }));
+        const headers = { "content-type": modelsContentType };
+        headers.connection = "close";
+        res.writeHead(status, headers);
+        res.end(body);
+      };
+      const wait = typeof modelsDelay === "function" ? modelsDelay(req) : modelsDelay || 0;
+      if (wait > 0) setTimeout(sendModels, wait);
+      else sendModels();
+      return;
     }
     let raw = "";
     req.on("data", (chunk) => (raw += chunk));
@@ -165,7 +183,15 @@ function createMockGateway({ models = [], dispatch, delay = 0, modelsFail = fals
         infos: () => calls.map(callInfo),
         paths: () => calls.map((c) => c.path),
         models: () => calls.map((c) => callInfo(c).model),
-        close: () => new Promise((done) => server.close(done)),
+        close: () => new Promise((done) => {
+          if (!server.listening) {
+            done();
+            return;
+          }
+          server.close(() => done());
+          server.closeAllConnections?.();
+          server.closeIdleConnections?.();
+        }),
       });
     });
   });
@@ -221,8 +247,8 @@ async function waitForFinish(base, tries = 400) {
 }
 
 // 起网关 + 配置目录 + 服务（默认不发起检测）。
-async function boot(t, { providers = [], models = [], dispatch, delay = 0, modelsFail = false, modelsRaw = null, files = null, serviceOptions = {} } = {}) {
-  const gateway = await createMockGateway({ models, dispatch, delay, modelsFail, modelsRaw });
+async function boot(t, { providers = [], models = [], dispatch, delay = 0, modelsFail = false, modelsRaw = null, modelsDelay = 0, modelsContentType = "application/json", files = null, serviceOptions = {} } = {}) {
+  const gateway = await createMockGateway({ models, dispatch, delay, modelsFail, modelsRaw, modelsDelay, modelsContentType });
   t.after(() => gateway.close());
   useGatewayAddr(t, `127.0.0.1:${gateway.port}`);
   const cfg = files ? makeRawConfigDir(t, files) : makeConfigDir(t, providers);
@@ -451,6 +477,89 @@ test("单元：fetchModels / providerListPayload 直接调用（正常 / 故障 
   for (const p of degraded.providers) {
     assert.equal(p.modelCount, null, "网关不可达时 modelCount 应为 null");
     assert.deepEqual(p.models, [], "网关不可达时 models 应为空数组");
+  }
+});
+
+test("模型目录：默认 deadline 放宽且调用方可控，超时与格式错误不再混淆", async (t) => {
+  assert.equal(MODELS_TIMEOUT_MS, 30000, "模型目录 deadline 应与服务默认超时协调为 30 秒");
+  const gateway = await createMockGateway({ models: MF_MODELS, modelsDelay: 1500 });
+  t.after(() => gateway.close());
+  const base = `http://127.0.0.1:${gateway.port}`;
+
+  const by = await fetchModels(base);
+  assert.equal(by.get("mock-ok").length, 4, "合理延迟内的有效目录应稳定返回");
+  await assert.rejects(
+    () => fetchModels(base, 1000),
+    /GET \/v1\/models 请求超时（超过 1 秒）/,
+    "调用方传入的较短 deadline 应报告超时，而不是格式错误",
+  );
+});
+
+test("模型目录兼容：JSON 封装、SSE 与 NDJSON 都能按网关顺序解析", async (t) => {
+  const cases = [
+    {
+      contentType: "application/json",
+      raw: JSON.stringify({ models: [{ id: "mock-a/one" }, { name: "mock-b/two" }] }),
+    },
+    {
+      contentType: "application/json",
+      raw: JSON.stringify({ data: { models: [{ model: "mock-a/one" }, { id: "mock-b/two" }] } }),
+    },
+    {
+      contentType: "application/json",
+      raw: JSON.stringify([{ id: "mock-a/one" }, { id: "mock-b/two" }]),
+    },
+    {
+      contentType: "text/event-stream",
+      raw: `event: models\ndata: ${JSON.stringify({ data: [{ id: "mock-a/one" }] })}\n\ndata: ${JSON.stringify({ id: "mock-b/two" })}\ndata: [DONE]\n`,
+    },
+    {
+      contentType: "application/x-ndjson",
+      raw: `${JSON.stringify({ id: "mock-a/one" })}\n${JSON.stringify({ model: "mock-b/two" })}\n`,
+    },
+  ];
+
+  for (const item of cases) {
+    const gateway = await createMockGateway({ modelsRaw: item.raw, modelsContentType: item.contentType });
+    t.after(() => gateway.close());
+    const by = await fetchModels(`http://127.0.0.1:${gateway.port}`);
+    assert.deepEqual(
+      [...by.entries()].map(([provider, models]) => [provider, models.map((model) => model.model)]),
+      [["mock-a", ["one"]], ["mock-b", ["two"]]],
+      `${item.contentType} 应按响应中的模型顺序分组`,
+    );
+  }
+});
+
+test("模型目录失败：截断与响应读取错误保留独立的错误分类", async () => {
+  const previous = globalThis.fetch;
+  const body = JSON.stringify({ data: [{ id: "mock-a/one" }] });
+  const cases = [
+    {
+      headers: { get: (name) => name === "content-length" ? "999" : name === "content-type" ? "application/json" : null },
+      text: async () => body,
+      error: /GET \/v1\/models 响应读取失败.*响应体不完整/,
+    },
+    {
+      headers: { get: (name) => name === "content-type" ? "application/json" : null },
+      text: async () => {
+        throw new Error("terminated");
+      },
+      error: /GET \/v1\/models 响应读取失败.*terminated/,
+    },
+  ];
+  try {
+    for (const item of cases) {
+      globalThis.fetch = async () => ({
+        ok: true,
+        status: 200,
+        headers: item.headers,
+        text: item.text,
+      });
+      await assert.rejects(() => fetchModels("http://models-read-error.invalid"), item.error);
+    }
+  } finally {
+    globalThis.fetch = previous;
   }
 });
 

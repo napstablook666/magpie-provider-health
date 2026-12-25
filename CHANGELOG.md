@@ -5,12 +5,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## Fork 变更（2026-12-20，基于 0.1.2）
 
-本分支合并自动体检、模型名自动补全、立即检测按钮与 API 签到排除，保持上游 0.1.2 版本号以便插件内自动更新；全部 **169 tests** 覆盖八个测试文件（eight files）：
+本分支合并自动体检、模型名自动补全、立即检测按钮与 API 签到排除，保持上游 0.1.2 版本号以便插件内自动更新；全部 **172 tests** 覆盖八个测试文件（eight files）：
 
 - 新增 `test/merged-features.test.mjs` 回归检查（脚本/内联脚本 `node --check`、静态资源白名单与存在性、API 签到排除、指定模型匹配）。
 - 完整测试文件：`test/plugin.test.mjs`、`test/features.test.mjs`、`test/protocols.test.mjs`、`test/selected-models.test.mjs`、`test/options-compat.test.mjs`、`test/recovery-scope.test.mjs`、`test/settings-ui.test.mjs`、`test/merged-features.test.mjs`。
 - 界面新增自动体检标签页（`app/auto.html`）、模型补全下拉、内联立即检测按钮；后端新增 `/api/auto/*` 与 `/api/model-catalog`。
 - P0/P1 性能优化：手动探测改为 64-token 流式小任务与 8 秒首输出超时；全局并发 32，供应商级 AIMD 限流（4→16）与连续 429 熔断；新增 `provider-health-ledger.jsonl` 与 `GET /api/ledger/stats`；自动体检按运行保留明细并修正计数口径。
+- 加固 `/v1/models` 目录读取：默认 deadline 提高到 30 秒且保留调用方覆盖能力；兼容标准 JSON、常见封装、SSE / NDJSON，并区分超时、HTTP、响应读取中断与格式错误，慢响应不会被误报为格式错误。
 
 ## [0.1.2] - 2026-12-18
 

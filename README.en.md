@@ -316,7 +316,8 @@ Restart the plugin host (or toggle the plugin off and on in magpie) for a new po
   - An older gateway missing a protocol endpoint (404 / 405 / 501) falls back to the next protocol instead of being misjudged as down.
   - `providers.json` may be an array, `{ providers: [...] }` or an **object map** (`{ "<id>": { name, off, baseAPI } }`); `plugin-providers.json` likewise. Invalid entries are skipped.
   - `/v1/models` entries missing `modalities` / `pricing` / `reasoning` still work (unknown modality is treated as unknown, never as non-text).
-  - A malformed `/v1/models` body (not an object, or `data` not an array) fails with `GET /v1/models 返回格式无法识别（可能 magpie 版本不兼容）`: `state.error` shows it, and `/api/providers` degrades to `models: []` / `modelCount: null` instead of silently reporting zero models.
+  - A malformed `/v1/models` body (not a recognised list wrapper) fails with `GET /v1/models 返回格式无法识别（可能 magpie 版本不兼容）`: `state.error` shows it, and `/api/providers` degrades to `models: []` / `modelCount: null` instead of silently reporting zero models.
+  - `/v1/models` waits up to 30 seconds by default (callers can override it within 1–300 seconds); it accepts standard JSON, common `models` / `data.models` / `result.models` wrappers, SSE and NDJSON. Timeouts, HTTP failures, interrupted reads and malformed shapes keep distinct errors, so a slow response is not misreported as a format issue.
   - No `gateway.json` → the default address `127.0.0.1:3425` (or `MAGPIE_ADDR`) is used.
   - The page footer (when not running) shows `magpie <version>` (read from `gateway.json`'s `version`, hidden when unknown), so version problems are easy to spot.
 - **Not supported**: older magpie builds without the page-plugin mechanism (`< 0.1.1340`).
@@ -568,7 +569,7 @@ magpie-provider-health/
 
 ### Test coverage
 
-Eight test files, 169 cases, all run with `node --test` (plus one real-browser smoke pass over rendering and interaction):
+Eight test files, 172 cases, all run with `node --test` (plus one real-browser smoke pass over rendering and interaction):
 
 - **Unit tests** (`test/plugin.test.mjs`) — mapping HTTP status codes and error messages to statuses; model selection priority.
 - **End-to-end** (`test/plugin.test.mjs`) — local mock gateway covering every status and result ordering.

@@ -316,7 +316,8 @@ magpie plugin options github:napstablook666/magpie-provider-health '{"port":3498
   - 旧网关缺某种协议的端点（404 / 405 / 501）→ 自动回退到下一种协议，不会误判成供应商挂了。
   - `providers.json` 是数组、`{ providers: [...] }` 还是**对象映射**（`{ "<id>": { name, off, baseAPI } }`）都能读，`plugin-providers.json` 同理；非法项跳过。
   - `/v1/models` 的条目缺少 `modalities` / `pricing` / `reasoning` → 仍可正常选型与检测（模态未知的按未知处理，不误判成非文本）。
-  - `/v1/models` 返回格式异常（不是对象、或 `data` 不是数组）→ 明确报错 `GET /v1/models 返回格式无法识别（可能 magpie 版本不兼容）`：`state.error` 里能看到，`/api/providers` 则降级成 `models: []` / `modelCount: null` 而不是静默显示「0 个模型」。
+  - `/v1/models` 返回格式异常（不是可识别的列表封装）→ 明确报错 `GET /v1/models 返回格式无法识别（可能 magpie 版本不兼容）`：`state.error` 里能看到，`/api/providers` 则降级成 `models: []` / `modelCount: null` 而不是静默显示「0 个模型」。
+  - `/v1/models` 目录请求默认等待 30 秒（调用方可在 1–300 秒范围内覆盖）；兼容标准 JSON、常见 `models` / `data.models` / `result.models` 封装，以及 SSE / NDJSON；超时、HTTP、响应读取中断与格式错误分别提示，慢响应不会被误报为格式错误。
   - 没有 `gateway.json` → 用默认地址 `127.0.0.1:3425`（或 `MAGPIE_ADDR`）。
   - 页面页脚（非运行状态）显示 `magpie <version>`（读自 `gateway.json` 的 `version`，未知时不显示），方便一眼判断版本问题。
 - **不支持**：没有页面插件机制的更老 magpie（`< 0.1.1340`）。
@@ -566,7 +567,7 @@ magpie-provider-health/
 
 ### 测试覆盖
 
-共 8 个测试文件、169 个用例，全部通过 `node --test` 运行（另有一次真实浏览器冒烟验证，覆盖页面渲染与交互）：
+共 8 个测试文件、172 个用例，全部通过 `node --test` 运行（另有一次真实浏览器冒烟验证，覆盖页面渲染与交互）：
 
 - **单元测试**（`test/plugin.test.mjs`）：HTTP 状态码与报错文案到各状态的映射；模型选型优先级。
 - **端到端测试**（`test/plugin.test.mjs`）：本地模拟网关，覆盖全部状态分类与结果顺序。
