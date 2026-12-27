@@ -570,7 +570,7 @@ magpie-provider-health/
 ├─ lib/auto-magpie.mjs    provider catalog, CLI and gateway adapters
 ├─ lib/auto-runner.mjs    automatic checks, provider rechecks and saving picks
 ├─ page/                  bridge page: index.html, boot.js, icon.svg
-├─ app/                   health page: index.html, app.js, style.css, auto.html, api-url.cjs, auto-icon.svg
+├─ app/                   health page: index.html, app.js, style.css, auto.html, target-picker.js, api-url.cjs, auto-icon.svg
 ├─ docs/preview.svg       main view illustration (vector, plain text)
 ├─ docs/history.svg       check records illustration (vector, plain text)
 ├─ test/plugin.test.mjs   unit and end-to-end tests

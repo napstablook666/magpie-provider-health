@@ -3,7 +3,7 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
-## 未发布
+## Fork v0.1.2-fork.6（基于 0.1.2）
 
 - 自动体检支持跨供应商搜索、归组、批选与排除，按供应商 ID 和原始模型 ID 保存固定清单，刷新后只检测仍匹配的配对。原精确名与显式通配规则保留至用户确认转换。新增 6 个隔离回归用例，覆盖零命中时的运行按钮、实际派发与勾选保护。
 

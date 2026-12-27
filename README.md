@@ -569,7 +569,7 @@ magpie-provider-health/
 ├─ lib/auto-magpie.mjs    供应商目录、CLI 和网关适配
 ├─ lib/auto-runner.mjs    自动体检、补测与勾选保存
 ├─ page/                  带路页：index.html、boot.js、icon.svg
-├─ app/                   体检界面：index.html、app.js、style.css、auto.html、api-url.cjs、auto-icon.svg
+├─ app/                   体检界面：index.html、app.js、style.css、auto.html、target-picker.js、api-url.cjs、auto-icon.svg
 ├─ docs/preview.svg       主界面示意图（矢量，纯文本）
 ├─ docs/history.svg       检测记录示意图（矢量，纯文本）
 ├─ test/plugin.test.mjs   单元测试与端到端测试
