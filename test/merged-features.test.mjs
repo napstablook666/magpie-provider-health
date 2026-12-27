@@ -202,6 +202,174 @@ test("供应商移除：插件类只隐藏、普通供应商删除并记入 dele
   }
 });
 
+test("模型勾选通过 CLI setter 保存，并读回校验成功、超时落盘与保存失败", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "provider-health-save-picks-"));
+  try {
+    const file = join(dir, "providers.json");
+    writeFileSync(file, JSON.stringify({ providers: [{ id: "p1", models: ["old"] }] }), "utf8");
+    const runner = new Runner({ configDir: dir, options: {}, log: () => {}, nominalPort: null });
+    let picks = ["vendor/model-one", "model two", "model-three"];
+    let writePicks = true;
+    let code = 0;
+    runner._cli = async (args, opts) => {
+      assert.deepEqual(args, ["provider", "set", "p1", `models=${picks.join(",")}`]);
+      assert.equal(opts.timeoutMs, 180000, "真实列表变更会重建路由组，保存需容纳实测约 80 秒的 CLI 执行时间");
+      if (writePicks) writeFileSync(file, JSON.stringify({ providers: [{ id: "p1", models: picks }] }), "utf8");
+      return { code, stdout: "", stderr: "", timedOut: code !== 0, aborted: false, durationMs: 5 };
+    };
+    assert.deepEqual(await runner._savePicks("p1", picks), { ok: true, error: "" });
+    code = 1;
+    assert.deepEqual(await runner._savePicks("p1", picks), { ok: true, error: "" }, "以落盘结果为准，超时但已保存不误报");
+    writePicks = false;
+    writeFileSync(file, JSON.stringify({ providers: [{ id: "p1", models: ["old"] }] }), "utf8");
+    let saved = await runner._savePicks("p1", picks);
+    assert.equal(saved.ok, false);
+    assert.match(saved.error, /超时/);
+    code = 0;
+    saved = await runner._savePicks("p1", picks);
+    assert.equal(saved.ok, false, "退出成功但没有落盘仍判定保存失败");
+    assert.match(saved.error, /保存后校验不一致/);
+    picks = [];
+    writePicks = true;
+    assert.deepEqual(await runner._savePicks("p1", picks), { ok: true, error: "" }, "空选择使用 models=，不能把 none 保存成模型 ID");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("补测控制：暂停、停止按任务隔离，自定义精确选模仅追加通过项", { timeout: 10000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "provider-health-control-"));
+  const file = join(dir, "providers.json");
+  const providers = [
+    { id: "a", models: ["old"], pickedFrom: ["old", "next"] },
+    { id: "b", models: ["keep"], pickedFrom: ["keep", "m*", "m1", "m2"] },
+  ];
+  writeFileSync(file, JSON.stringify({ providers }));
+  const calls = [];
+  let notifyFirst, release;
+  const first = new Promise((resolve) => { notifyFirst = resolve; });
+  const gate = new Promise((resolve) => { release = resolve; });
+  t.mock.method(Runner.prototype, "_cli", async ([, op, id, model]) => {
+    if (op === "test") {
+      calls.push([id, model]);
+      if (id === "a") {
+        notifyFirst();
+        await gate;
+      }
+      if (id === "b") {
+        // 另一入口在补测期间勾选的模型不能被旧快照覆盖。
+        providers[1].models.push("extra");
+        writeFileSync(file, JSON.stringify({ providers }));
+      }
+      return { code: 0, stdout: `  ✓ chat       100 ms · ${model}`, stderr: "" };
+    }
+    if (op === "models") {
+      assert.equal(model, "+m*");
+      providers.find((p) => p.id === id).models.push(model.slice(1));
+      writeFileSync(file, JSON.stringify({ providers }));
+    }
+    return { code: 0, stdout: "", stderr: "" };
+  });
+  const svc = await startService({ configDir: dir, port: 0, log: () => {} });
+  t.after(async () => {
+    release();
+    await svc.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const request = async (payload, status = 200) => {
+    const get = typeof payload === "string";
+    const res = await fetch(svc.url + "api/provider/fallback" + (get ? payload : ""), get ? {} : {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    assert.equal(res.status, status, JSON.stringify(data));
+    return data;
+  };
+  const done = async (runId) => {
+    for (let i = 0; i < 200; i++) {
+      const state = await request("?runId=" + runId);
+      if (!state.running) return state;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.fail("补测未收尾");
+  };
+  assert.deepEqual((await request("?providerId=b")).models, providers[1].pickedFrom);
+  await request({ id: "b", models: [] }, 400);
+  await request({ id: "b", models: ["old"] }, 400);
+  const { runId } = await request({ id: "a" }, 202);
+  await first;
+  assert.equal((await request({ runId, action: "pause" })).paused, true);
+  release();
+  const b = await request({ id: "b", models: ["m*", "m*"] }, 202);
+  const result = await done(b.runId);
+  assert.equal(result.summary.status, "ok");
+  assert.deepEqual(result.summary.newPicks, ["keep", "extra", "m*"]);
+  assert.deepEqual(providers[1].models, result.summary.newPicks);
+  assert.deepEqual(calls, [["a", "old"], ["b", "m*"]]);
+  assert.equal((await request("")).active[0].paused, true);
+  const paused = await request("?runId=" + runId);
+  assert.equal(paused.summary.tested, 1);
+  assert.equal(paused.summary.untested, 1);
+  assert.deepEqual(paused.models.map((m) => m.id), ["old"]);
+  assert.equal((await request({ runId, action: "cancel" })).cancelRequested, true);
+  const stopped = await done(runId);
+  assert.equal(stopped.status, "cancelled");
+  assert.equal(stopped.summary.tested, 1);
+  assert.equal(stopped.summary.untested, 1);
+  assert.deepEqual(providers[0].models, ["old"]);
+  assert.equal(calls.length, 2);
+  await request({ runId, action: "resume" }, 404);
+});
+
+test("暂停最后一次请求后继续才保存；目录刷新后无匹配及未确认移除均不改配置", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "provider-health-confirm-"));
+  const file = join(dir, "providers.json");
+  const provider = { id: "p", models: ["keep"], pickedFrom: ["keep", "new"] };
+  const save = () => writeFileSync(file, JSON.stringify({ providers: [provider] }));
+  save();
+  const runner = new Runner({ configDir: dir, options: { auto: false }, log: () => {}, nominalPort: null });
+  runner.load({ dry: true });
+  const writes = [];
+  runner._savePicks = async (_, picks) => { writes.push(picks); return { ok: true }; };
+  runner._cli = async ([, op]) => {
+    if (op === "test") {
+      runner.controlFallback(runner.getActiveFallbackRuns()[0].id, "pause");
+      return { code: 0, stdout: "  ✓ chat       100 ms · new", stderr: "" };
+    }
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  const { runId } = runner.startFallback("p", { models: ["new"] });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(writes, []);
+  assert.equal(runner.getActiveFallback(runId).paused, true);
+  runner.controlFallback(runId, "resume");
+  await runner.runPromise;
+  assert.deepEqual(writes, [["keep", "new"]]);
+  runner._cli = async () => {
+    provider.pickedFrom = ["keep"];
+    save();
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  runner.startFallback("p", { models: ["new"] });
+  await runner.runPromise;
+  assert.equal(runner.getState().fallbacks[0].providers[0].status, "no_match");
+  assert.equal(writes.length, 1);
+  const svc = await startService({ configDir: dir, port: 0, log: () => {} });
+  t.after(async () => {
+    await svc.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const remove = (confirmed) => fetch(svc.url + "api/provider/remove", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: "p", confirmed }),
+  });
+  const before = readFileSync(file, "utf8");
+  assert.equal((await (await remove()).json()).error, "confirmation_required");
+  assert.equal((await remove("true")).status, 400);
+  assert.equal(readFileSync(file, "utf8"), before);
+  assert.equal((await remove(true)).status, 200);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).providers, []);
+});
+
 test("补测全部模型：可用时只更新该供应商勾选，无可用时保留原勾选且不污染定时记录", async () => {
   const dir = mkdtempSync(join(tmpdir(), "provider-health-fallback-"));
   try {
@@ -209,7 +377,7 @@ test("补测全部模型：可用时只更新该供应商勾选，无可用时�
       join(dir, "providers.json"),
       JSON.stringify({
         providers: [
-          { id: "p1", name: "P1", models: ["t-fail"], pickedFrom: ["t-fail", "m-ok", "m-bad"] },
+          { id: "p1", name: "P1", models: ["t-fail", "m-timeout", "m-skip"], pickedFrom: ["t-fail", "m-ok", "m-bad", "m-timeout", "m-skip"] },
           { id: "p3", name: "P3", models: ["dead"], pickedFrom: ["dead", "dead2"] },
           { id: "p2", name: "P2", models: ["other"], pickedFrom: ["other"] },
         ],
@@ -224,17 +392,21 @@ test("补测全部模型：可用时只更新该供应商勾选，无可用时�
         return { code: 0, stdout: "✓ 3 models from mock\n", stderr: "", timedOut: false, aborted: false, durationMs: 5 };
       }
       if (args[1] === "test") {
-        const lines = args.slice(3).map((m) => (m === "m-ok" ? `  ✓ chat       100 ms · ${m}` : `  ✗ chat       ${m} · 400 · model not found`));
+        const lines = args.slice(3).map((m) => {
+          if (m === "m-ok") return `  ✓ chat       100 ms · ${m}`;
+          if (m === "m-timeout") return `  ✗ chat       ${m} · timeout: no output`;
+          if (m === "m-skip") return `  ✗ chat       ${m} · cannot be sent a test request`;
+          return `  ✗ chat       ${m} · 400 · model not found`;
+        });
         return { code: 1, stdout: lines.join("\n"), stderr: "", timedOut: false, aborted: false, durationMs: 5 };
       }
-      if (args[1] === "models") {
+      if (args[1] === "set") {
+        assert.equal(args.length, 4);
+        assert.ok(args[3].startsWith("models="));
         const file = join(dir, "providers.json");
         const doc = JSON.parse(readFileSync(file, "utf8"));
         const p = doc.providers.find((x) => x.id === args[2]);
-        const rest = args.slice(3);
-        if (rest[0] === "none") p.models = [];
-        else if (rest[0] && rest[0].startsWith("+")) p.models.push(...rest.map((x) => x.slice(1)));
-        else p.models = [...rest];
+        p.models = args[3].slice("models=".length).split(",");
         writeFileSync(file, JSON.stringify(doc, null, 2), "utf8");
         return { code: 0, stdout: "", stderr: "", timedOut: false, aborted: false, durationMs: 5 };
       }
@@ -248,20 +420,25 @@ test("补测全部模型：可用时只更新该供应商勾选，无可用时�
       throw new Error("补测超时");
     };
 
+    assert.equal(runner.getState().settings.keepUnknown, false, "自动体检默认只勾选本轮可用模型");
+    runner.updateSettings({ keepUnknown: true });
     const started = runner.startFallback("p1");
     assert.equal(started.ok, true);
-    assert.equal(started.totalModels, 3);
+    assert.equal(started.totalModels, 5);
     await waitIdle();
     let st = runner.getState();
     assert.equal(st.fallbacks.length, 1);
     let record = st.fallbacks[0];
     assert.equal(record.trigger, "fallback");
-    assert.equal(record.counts.modelsTotal, 3);
+    assert.equal(record.counts.modelsTotal, 5);
     assert.equal(record.counts.modelsOk, 1);
     assert.equal(record.counts.modelsFailed, 2);
-    assert.equal(record.counts.modelsUnknown, 0);
+    assert.equal(record.counts.modelsUnknown, 1);
     let summary = record.providers[0];
     assert.equal(summary.changed, true);
+    assert.equal(summary.unknown, 1);
+    assert.equal(summary.skipped, 1);
+    assert.equal(st.settings.keepUnknown, true, "单家补测不改用户保存的自动体检设置");
     assert.deepEqual(summary.newPicks, ["m-ok"]);
     assert.equal(st.history.length, 0, "补测不应写入定时体检历史");
     assert.equal(st.settings.nextRunAt, null, "补测不应改动下次定时运行时间");
@@ -394,6 +571,7 @@ test("保存、重开、刷新再派发：本机网关只收到仍在目录中�
   const commands = [];
   runner._cli = async ([, cmd, id]) => {
     commands.push([cmd, id]);
+    if (id === "cloud") live(id, sample[0].models);
     if (id === "north") live(id, [...sample[1].models, `${mixed}-turbo`, flash]);
     if (id === "orbit" && remove) live(id, [mixed, `${flash}-fast`]);
     return { code: 0, stdout: "", stderr: "" };
@@ -413,6 +591,11 @@ test("保存、重开、刷新再派发：本机网关只收到仍在目录中�
   assert.deepEqual(open().getState().settings.targetPairs, five);
   live("orbit", [flash]);
   runner.updateSettings({ targetPairs: [five[0]] });
+  live("cloud", [`${flash}-turbo`]);
+  const scope = runner.getScope();
+  assert.equal(scope.providers, 1);
+  assert.equal(scope.matchedProviders, 0);
+  assert.equal(scope.targetPairCount, 1);
   commands.length = 0;
   await run("manual", [five[0]]);
   assert.deepEqual(commands, [["refresh", "cloud"]]);

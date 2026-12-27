@@ -24,7 +24,8 @@
   const address = document.getElementById("address");
 
   let port = DEFAULT_PORT;
-  let theme = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  const systemTheme = typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  let theme = systemTheme;
   let lang = String(navigator.language || "zh").toLowerCase().startsWith("zh") ? "zh" : "en";
   let service = "";
 
@@ -40,7 +41,13 @@
   try {
     const current = await window.magpie?.ready;
     if (current) {
-      theme = current.dark ? "dark" : "light";
+      const dark = current.dark;
+      if (dark === true || String(dark).toLowerCase() === "true") theme = "dark";
+      else if (dark === false || String(dark).toLowerCase() === "false") theme = "light";
+      else {
+        const currentTheme = String(current.theme || current.colorScheme || "").toLowerCase();
+        if (currentTheme === "dark" || currentTheme === "light") theme = currentTheme;
+      }
       lang = String(current.lang || lang).toLowerCase().startsWith("zh") ? "zh" : "en";
     }
   } catch {

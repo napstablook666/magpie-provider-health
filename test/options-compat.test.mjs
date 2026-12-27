@@ -132,8 +132,9 @@ function createMockGateway({
     if (req.method === "GET" && req.url === "/v1/models") {
       const sendModels = () => {
         if (res.destroyed || res.writableEnded) return;
-        const status = modelsFail ? 500 : 200;
-        const body = modelsFail
+        const failed = typeof modelsFail === "function" ? modelsFail() : modelsFail;
+        const status = failed ? 500 : 200;
+        const body = failed
           ? JSON.stringify({ error: { message: "models endpoint exploded" } })
           : String(modelsRaw != null ? modelsRaw : JSON.stringify({ object: "list", data: models }));
         const headers = { "content-type": modelsContentType };
@@ -563,6 +564,25 @@ test("模型目录失败：截断与响应读取错误保留独立的错误分�
   }
 });
 
+test("providerListPayload: wildcard gateway address resolves through loopback", async (t) => {
+  const gateway = await createMockGateway({ models: [gwModel("mock-ok/chat-pro")] });
+  t.after(() => gateway.close());
+  const previous = process.env.MAGPIE_ADDR;
+  delete process.env.MAGPIE_ADDR;
+  t.after(() => {
+    if (previous === undefined) delete process.env.MAGPIE_ADDR;
+    else process.env.MAGPIE_ADDR = previous;
+  });
+  const cfg = makeRawConfigDir(t, {
+    "providers.json": { providers: [{ id: "mock-ok", name: "Mock OK" }] },
+    "gateway.json": { addr: `[::]:${gateway.port}` },
+  });
+
+  const payload = await providerListPayload(cfg);
+  assert.equal(payload.providers[0].modelCount, 1, "通配监听地址应转为可连接的回环地址");
+  assert.deepEqual(payload.providers[0].models.map((model) => model.id), ["mock-ok/chat-pro"]);
+});
+
 // ============================================================
 // 2. 超时设置：插件选项 / 页面 / POST /api/check
 // ============================================================
@@ -748,9 +768,11 @@ test("超时真实行为：网关延迟 1200ms 时 timeoutMs=1000 判 timeout（
 // 3. 指定模型检测
 // ============================================================
 test("指定模型：只探测指定模型，state / 202 / 结果 / 网关请求都对得上", async (t) => {
+  let reads = 0;
   const { gateway, service } = await boot(t, {
     providers: MF_PROVIDERS,
     models: MF_MODELS,
+    modelsDelay: () => { reads++; return 0; },
     dispatch: dispatchByModel(MF_HANDLERS),
   });
 
@@ -788,6 +810,7 @@ test("指定模型：只探测指定模型，state / 202 / 结果 / 网关请求
   assert.deepEqual(row.models.map((m) => m.model), ["chat-mini"]);
 
   // 网关只收到这一个模型的请求
+  assert.equal(reads, 1, "校验和执行必须使用同一份网关列表");
   assert.deepEqual(gateway.models(), ["mock-ok/chat-mini"], "只应探测指定的模型");
   assert.deepEqual(gateway.paths(), ["/v1/chat/completions"]);
 });
@@ -1031,6 +1054,22 @@ test("指定模型 + /v1/models 不可达：照常 202，runCheck 写 state.erro
     assert.equal(p.modelCount, null);
     assert.deepEqual(p.models, []);
   }
+
+  // 如果校验时失败、下一次请求立刻恢复，也不能在本轮重读后扩大到全量。
+  let reads = 0;
+  const transient = await boot(t, {
+    providers: MF_PROVIDERS,
+    models: MF_MODELS,
+    dispatch: dispatchByModel(MF_HANDLERS),
+    modelsFail: () => ++reads === 1,
+  });
+  const response = await postCheck(transient.service.url, { models: ["mock-ok/chat-mini"] });
+  assert.equal(response.status, 202);
+  const failed = await waitForFinish(transient.service.url);
+  assert.match(failed.error, /无法读取网关模型列表/);
+  assert.deepEqual(transient.gateway.models(), []);
+  assert.equal(reads, 1);
+  assert.deepEqual(await getHistory(transient.service.url), { items: [] });
 });
 
 test("指定模型 + /v1/models 畸形：state.error 含「格式无法识别」，/api/providers 降级", async (t) => {
@@ -1591,8 +1630,8 @@ test("前端静态检查（超时下拉与指定模型）：超时下拉 / 刷�
 
   const panelStart = html.indexOf('id="model-panel"');
   assert.notEqual(panelStart, -1, "index.html 应有 #model-panel");
-  const panelEnd = html.indexOf('<div class="modebar">', panelStart);
-  assert.notEqual(panelEnd, -1, "#model-panel 后面应有 .modebar 区块");
+  const panelEnd = html.indexOf('<section class="picker-block" aria-label="检测模式"', panelStart);
+  assert.notEqual(panelEnd, -1, "#model-panel 后面应有检测模式分区");
   const panel = html.slice(panelStart, panelEnd);
   assert.match(panel, /^id="model-panel"[^>]*hidden/, "#model-panel 初始应 hidden");
   for (const id of ["model-search", "model-all", "model-none", "model-count", "model-list"]) {

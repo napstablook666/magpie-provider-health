@@ -1035,20 +1035,29 @@ test("前端静态（布局与新控件）：#picker 分区、#picker-toggle、#
   const pickerEnd = html.indexOf('<div class="tabs"', pickerStart);
   assert.notEqual(pickerEnd, -1, "#picker 之后应有 .tabs 区块");
   const picker = html.slice(pickerStart, pickerEnd);
-  assert.ok(picker.includes("<h2>检测范围</h2>"), "#picker 的标题应为「检测范围」");
-  // 两个 section.picker-block（供应商范围 / 自定义模型检测），第三组（检测粒度 + 单模型超时）用 .modebar
+  assert.match(picker, /<h2 class="sr-only">检测设置<\/h2>/);
+  for (const id of ["provider-search", "provider-filter", "provider-reset", "provider-matches", "use-providers"]) {
+    assert.ok(picker.includes(`id="${id}"`), `检测范围缺少 ${id}`);
+  }
+  // 四个 section.picker-block 分别承载供应商范围、模型选取、检测模式和超时设置
   assert.equal(
     (picker.match(/<section class="picker-block"/g) || []).length,
-    2,
-    "#picker 里应有 2 个 section.picker-block",
+    4,
+    "#picker 里应有 4 个 section.picker-block",
   );
   assert.deepEqual(
     [...picker.matchAll(/<h3 class="block-title">([^<]+)<\/h3>/g)].map((m) => m[1]),
-    ["供应商范围", "自定义模型检测"],
-    "分区标题应为「供应商范围」与「自定义模型检测」",
+    ["供应商范围", "模型选取", "检测模式", "超时设置"],
+    "分区标题应分别为「供应商范围」「模型选取」「检测模式」「超时设置」",
   );
-  assert.ok(picker.includes('<span class="modebar-label">检测粒度</span>'), "检测选项区应有「检测粒度」标签");
+  assert.match(picker, /id="mode-group" role="group" aria-label="检测粒度"/, "检测粒度应作为分段按钮组的无障碍标签");
   assert.ok(picker.includes('<span class="modebar-label">单模型超时</span>'), "超时标签应为「单模型超时」");
+
+  const modeStart = picker.indexOf('aria-label="检测模式"');
+  const timeoutStart = picker.indexOf('aria-label="超时设置"');
+  assert.ok(modeStart < timeoutStart, "检测模式区应位于超时设置区之前");
+  assert.equal(picker.slice(modeStart, timeoutStart).includes('id="timeout-select"'), false, "检测模式区不应包含超时选择");
+  assert.ok(picker.slice(timeoutStart).includes('id="timeout-select"'), "超时设置区应包含超时选择");
 
   // ---- 供应商 chips 默认折叠 + #picker-toggle ----
   const list = htmlElement(html, "picker-list");

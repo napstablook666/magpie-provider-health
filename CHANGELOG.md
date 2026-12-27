@@ -10,13 +10,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## Fork 变更（2026-12-20，基于 0.1.2）
 
-本分支合并自动体检、模型名自动补全、立即检测按钮与 API 签到排除，保持上游 0.1.2 版本号以便插件内自动更新；全部 **183 tests** 覆盖八个测试文件（eight files）：
+本分支合并自动体检、模型名自动补全、立即检测按钮与 API 签到排除，保持上游 0.1.2 版本号以便插件内自动更新；全部 **189 tests** 覆盖八个测试文件（eight files）：
 
 - 新增 `test/merged-features.test.mjs` 回归检查（脚本/内联脚本 `node --check`、静态资源白名单与存在性、API 签到排除、指定模型匹配）。
 - 完整测试文件：`test/plugin.test.mjs`、`test/features.test.mjs`、`test/protocols.test.mjs`、`test/selected-models.test.mjs`、`test/options-compat.test.mjs`、`test/recovery-scope.test.mjs`、`test/settings-ui.test.mjs`、`test/merged-features.test.mjs`。
 - 界面新增自动体检标签页（`app/auto.html`）、模型补全下拉、内联立即检测按钮；后端新增 `/api/auto/*` 与 `/api/model-catalog`。
 - P0/P1 性能优化：手动探测改为 64-token 流式小任务与 8 秒首输出超时；全局并发 32，供应商级 AIMD 限流（4→16）与连续 429 熔断；新增 `provider-health-ledger.jsonl` 与 `GET /api/ledger/stats`；自动体检按运行保留明细并修正计数口径。
 - 加固 `/v1/models` 目录读取：默认 deadline 提高到 30 秒且保留调用方覆盖能力；兼容标准 JSON、常见封装、SSE / NDJSON，并区分超时、HTTP、响应读取中断与格式错误，慢响应不会被误报为格式错误。
+- 修复保存勾选超时：改用 `magpie provider set <id> models=<逗号分隔模型ID>`，模型变更会重建路由组，保存等待上限由 60 秒延长到 180 秒（本机实测 75–79 秒），保存后读回核验；补测全部模型始终只勾选本轮可用模型，全量自动体检默认同样仅保留可用项（可显式开启保留未判定 / 跳过项）。指定模型模式仍只追加通过项，无可用结果、取消或刷新失败时保留原勾选。保存失败改为错误提示。
+- 新增 CLI 保存与读回校验回归，扩展补测覆盖超时、跳过模型及旧设置隔离；共 189 tests（8 个测试文件）。
+- 补测可按供应商暂停、继续、停止或自定义选模；保留详情展开状态。单个和批量移除均需在列出供应商的对话框中确认，接口要求 `confirmed: true`。
+- 结果页供应商管理与并发增强：支持多选并一键复制所选供应商 ID、点击名称或 ID 复制；可在结果中单个/批量移除供应商，也可单个/批量禁用与重新启用（写入 `providers.json` 的 `off` 字段并备份，停用后跳过检测与补测）；支持不同供应商同时并行“检测全部模型”，共享全局模型任务池并保持独立详情、取消与保存；合并安装版的模型清理 API、插件供应商 ID 映射、主题适配与回归测试。
+- 手动检测改为同页设置并预览范围，支持按供应商名称、ID 和状态筛选、批选。结果批量管理仅作用于当前可见的勾选项；窄屏保留模型名、状态和延迟。
+- 启动前刷新失败或所选范围改变时停止启动；指定模型的校验与执行复用同一份网关列表，避免短暂故障触发全量检测。新增连接恢复和设置重试，自动体检在设置未保存时禁用手动启动。
 
 ## [0.1.2] - 2026-12-18
 

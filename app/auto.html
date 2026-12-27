@@ -176,6 +176,29 @@
   @media (max-width: 860px) {
     .wrap { padding: 18px 14px 36px; }
   }
+  @media (max-width: 680px) {
+    .table-wrap > table, #resultBody, #resultBody > tr, #resultBody > tr > td { display: block; }
+    .table-wrap > table > thead { display: none; }
+    #resultBody > tr[data-id] {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      align-items: center;
+      padding: 12px 14px;
+      gap: 10px 6px;
+      border-bottom: 1px solid var(--line);
+    }
+    #resultBody > tr[data-id] > td { grid-column: span 2; padding: 0; border: 0; overflow-wrap: anywhere; white-space: normal; }
+    #resultBody > tr[data-id] > td:first-child { grid-column: span 4; padding-right: 8px; }
+    #resultBody > tr[data-id] > td:nth-child(2) { justify-self: end; }
+    #resultBody > tr[data-id] > td:last-child { display: none; }
+    #resultBody td[data-label]::before { content: attr(data-label); display: block; font-size: 12px; font-weight: 400; color: var(--muted); }
+    #resultBody > .expanded { background: var(--panel); }
+    #resultBody > .detail-row > td { padding: 0 10px 12px; overflow-wrap: anywhere; }
+    .scope-line, .controls, .advanced, .tools { min-width: 0; overflow-wrap: anywhere; }
+    .adv-full.field { flex-wrap: wrap; }
+    .adv-full.field select, .adv-full input[type="text"], .target-input-wrap { width: 100%; min-width: 0; max-width: 100%; flex-basis: 100%; }
+    .seg { flex-wrap: wrap; }
+  }
   @media (max-width: 560px) {
     .wrap { padding: 14px 10px 30px; }
     .card-pad { padding: 14px 14px; }
@@ -202,20 +225,18 @@
   <section class="card card-pad controls">
     <div class="row between">
       <div class="row">
-        <button id="runBtn" class="primary" type="button" disabled>立即运行一次</button>
-        <button id="cancelBtn" class="danger" type="button" hidden>取消运行</button>
-        <span id="runNote" class="hint"></span>
+        <h2>运行计划</h2>
+        <span id="nextRun" class="hint"></span>
       </div>
       <button type="button" id="viewHistory" class="ghost">查看检测记录 →</button>
     </div>
 
     <div class="row between">
-      <label class="toggle"><input id="auto" type="checkbox"> 自动运行</label>
-      <span class="field">每隔 <input id="interval" type="number" min="1" max="168" step="1" inputmode="numeric"> 小时</span>
-      <span id="nextRun" class="hint"></span>
+      <label class="toggle"><input id="auto" disabled type="checkbox"> 自动运行</label>
+      <span class="field">每隔 <input id="interval" disabled type="number" min="1" max="168" step="1" inputmode="numeric"> 小时</span>
     </div>
 
-    <fieldset id="settingsFieldset" style="border:0;padding:0;margin:0;min-width:0">
+    <fieldset id="settingsFieldset" disabled style="border:0;padding:0;margin:0;min-width:0">
       <div class="controls">
         <label class="field">检测模式 <select id="mode"><option value="all">全量模型</option><option value="target">指定模型</option></select></label>
         <div id="targetBox" class="target-box" hidden>
@@ -245,7 +266,7 @@
           <div class="adv-grid">
           <label class="field">刷新/检测并发 <select id="concurrency"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
           <label class="field">每批模型数 <input id="chunkSize" type="number" min="2" max="32" step="1" inputmode="numeric"></label>
-          <label class="toggle"><input id="keepUnknown" type="checkbox"> 保留旧勾选里的未判定模型</label>
+          <label class="toggle"><input id="keepUnknown" type="checkbox"> 同时保留旧勾选里的未判定 / 跳过模型</label>
           <label class="toggle"><input id="includeOff" type="checkbox"> 包含已停用的供应商</label>
           <label class="field adv-full">限定供应商 <input id="providersFilter" type="text" placeholder="留空 = 全部；可用逗号或空格分隔多个 id" spellcheck="false" autocomplete="off"></label>
           </div>
@@ -259,6 +280,11 @@
         <button type="button" id="reopenBtn" class="ghost">重新打开设置</button>
         <button id="saveBtn" class="primary" type="button" disabled>保存设置</button>
       </div>
+    </div>
+    <div class="row">
+      <button id="runBtn" class="primary" type="button" disabled>立即运行一次</button>
+      <button id="cancelBtn" class="danger" type="button" hidden>取消运行</button>
+      <span id="runNote" class="hint" role="status"></span>
     </div>
   </section>
 
@@ -297,9 +323,11 @@ import { createTargetPicker } from "./target-picker.js";
   const nf = new Intl.NumberFormat("zh-CN");
 
   const params = new URLSearchParams(location.search);
-  const theme = params.get("theme");
-  if (theme === "dark" || theme === "light") document.documentElement.dataset.theme = theme;
-  else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.dataset.theme = "dark";
+  const theme = String(params.get("theme") || "").toLowerCase();
+  const systemTheme = typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches
+    ? "dark"
+    : "light";
+  document.documentElement.dataset.theme = theme === "dark" || theme === "light" ? theme : systemTheme;
 
   // 经 Magpie 反向代理访问时页面挂在子路径下；全部接口都用相对路径。
   const dir = location.pathname.endsWith("/") ? location.pathname : location.pathname.replace(/[^/]*$/, "");
@@ -307,6 +335,7 @@ import { createTargetPicker } from "./target-picker.js";
 
   let payload = null;
   let dirty = false;
+  let online = false;
   let timer = null;
   let pollBusy = false;
   let saving = false;
@@ -349,7 +378,7 @@ import { createTargetPicker } from "./target-picker.js";
   }
 
   async function request(path, options) {
-    const res = await fetch(api(path), { cache: "no-store", ...options });
+    const res = await fetch(api(path), { cache: "no-store", signal: AbortSignal.timeout(15000), ...options });
     let body = null;
     try { body = await res.json(); } catch { body = null; }
     if (!res.ok) {
@@ -361,7 +390,7 @@ import { createTargetPicker } from "./target-picker.js";
   }
 
   function currentRun() { return payload?.state?.run || null; }
-  function leader() { return payload?.leader !== false; }
+  function leader() { return online && payload?.leader === true; }
 
 
   const picker = createTargetPicker({
@@ -438,10 +467,9 @@ import { createTargetPicker } from "./target-picker.js";
       badge.textContent = "只读查看 · 另一实例负责调度";
       badge.className = "badge muted";
     }
-    const disabled = !payload || !isLeader || saving;
-    $("settingsFieldset").disabled = disabled;
-    $("auto").disabled = disabled;
-    $("interval").disabled = disabled;
+    $("settingsFieldset").disabled = !isLeader || saving;
+    $("auto").disabled = !isLeader || saving;
+    $("interval").disabled = !isLeader || saving;
     updateSaveBtn();
   }
 
@@ -451,7 +479,7 @@ import { createTargetPicker } from "./target-picker.js";
     const scope = payload?.scope || null;
     const isLeader = leader();
     const runBtn = $("runBtn");
-    const needTarget = scope?.mode === "target" && !scope.matchedProviders;
+    const needTarget = scope?.mode === "target" && (scope.targetPairCount == null ? !scope.targetModels?.length : !scope.targetPairCount);
     runBtn.disabled = !payload || dirty || saving || Boolean(run) || !isLeader || !scope?.providers || needTarget;
     runBtn.textContent = run ? "运行中…" : "立即运行一次";
     $("cancelBtn").hidden = !run;
@@ -460,8 +488,9 @@ import { createTargetPicker } from "./target-picker.js";
     if (!isLeader) $("runNote").textContent = "当前实例只读；请在负责调度的实例里操作。";
     else if (run) $("runNote").textContent = run.phase === "refresh" ? "正在刷新模型目录…" : run.mode === "target" ? "正在检测命中的指定模型…" : "正在逐个检测模型…";
     else if (dirty) $("runNote").textContent = $("mode").value === "target" && picker.pairs()?.length === 0 ? "请勾选至少一项并保存设置。" : "有未保存的更改，请先保存或放弃更改。";
-    else if (scope && scope.mode === "target" && !scope.matchedProviders) $("runNote").textContent = "当前启用供应商的目录里没有匹配的指定模型。";
-    else if (scope && scope.providers === 0) $("runNote").textContent = "当前范围内没有可检测的供应商。";
+    else if (needTarget) $("runNote").textContent = "请先保存要检测的指定模型。";
+    else if (scope?.providers === 0) $("runNote").textContent = "当前范围内没有可检测的供应商。";
+    else if (scope?.mode === "target" && !scope.matchedProviders) $("runNote").textContent = "本地目录暂无匹配，运行时会先刷新目录，再按已保存的范围检测。";
     else $("runNote").textContent = "";
 
     const settings = payload?.state?.settings;
@@ -528,6 +557,7 @@ import { createTargetPicker } from "./target-picker.js";
       const version = saveVersion;
       const next = await request("api/state");
       if (saving || version !== saveVersion) return;
+      online = true;
       const wasRunning = Boolean(currentRun());
       const settings = payload?.state?.settings;
       payload = next;
@@ -538,12 +568,13 @@ import { createTargetPicker } from "./target-picker.js";
       apply();
       if (wasRunning && !currentRun()) picker.load();
     } catch (error) {
-      if (payload) {
-        $("leaderBadge").textContent = "服务未响应";
-        $("leaderBadge").className = "badge bad";
-      } else {
-        $("runNote").textContent = "连不上本地服务：" + error.message;
-      }
+      online = false;
+      applyLeader();
+      $("leaderBadge").textContent = "服务未响应";
+      $("leaderBadge").className = "badge bad";
+      $("runBtn").disabled = true;
+      $("cancelBtn").disabled = true;
+      $("runNote").textContent = "连不上本地服务，正在重试：" + error.message;
     } finally {
       pollBusy = false;
       schedule();
@@ -589,6 +620,7 @@ import { createTargetPicker } from "./target-picker.js";
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
       });
+      if (!res.settings || !res.scope) throw new Error("未收到保存确认，请刷新后重试。");
       dirty = false;
       if (payload && res.settings) payload.state.settings = res.settings;
       if (payload && res.scope) payload.scope = res.scope;

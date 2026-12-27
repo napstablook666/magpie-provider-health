@@ -18,6 +18,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Runner, createTaskPool } from "../lib/auto-runner.mjs";
 import { startService, _internal } from "../lib/server.mjs";
 
 const {
@@ -1111,10 +1112,10 @@ test("前端静态回归：node --check、零 innerHTML、无弹窗、$(\"id\") 
   assert.match(appJs, /chip\.title = key;/, "已选模型 chip 的 title 应为完整 key");
 });
 
-test("前端静态（index.html 新 DOM）：#model-selected 位置 / 初始态、#msel-* 结构、#settings-bar 与恢复默认", () => {
+test("前端静态（index.html 新 DOM）：四类设置分区、#model-selected、#msel-* 与恢复默认", () => {
   const html = readFileSync(join(APP_DIR, "index.html"), "utf8");
 
-  // #picker 仍恰好 2 个 section.picker-block
+  // #picker 将检测范围、模型选取、检测模式和超时设置拆成 4 个独立区块
   const pickerStart = html.indexOf('<section class="card picker" id="picker"');
   assert.notEqual(pickerStart, -1, "index.html 应有 #picker");
   const pickerEnd = html.indexOf('<div class="tabs"', pickerStart);
@@ -1122,20 +1123,37 @@ test("前端静态（index.html 新 DOM）：#model-selected 位置 / 初始态�
   const picker = html.slice(pickerStart, pickerEnd);
   assert.equal(
     (picker.match(/<section class="picker-block"/g) || []).length,
-    2,
-    "#picker 里应仍为 2 个 section.picker-block",
+    4,
+    "#picker 里应有 4 个独立 section.picker-block",
   );
 
-  // 第二个 picker-block（自定义模型检测）里：#model-toggle → #model-selected → #model-panel
-  const blockStart = html.indexOf('<section class="picker-block" aria-label="自定义模型检测">');
-  assert.notEqual(blockStart, -1, "应有「自定义模型检测」picker-block");
+  const workspaceNav = htmlElement(html, "workspace-nav");
+  assert.ok(workspaceNav.includes('aria-label="功能菜单"'), "应有可访问名称的垂直功能菜单");
+  for (const view of ["providers", "models", "mode", "timeout", "run", "history", "auto"]) {
+    assert.ok(workspaceNav.includes(`data-view="${view}"`), `垂直菜单应有 ${view} 入口`);
+  }
+  assert.ok(workspaceNav.includes('aria-current="page"'), "默认菜单项应标记当前页面");
+  assert.match(html, /id="results-view" hidden>/, "检测结果视图初始应由菜单切换显示");
+  const blockLabels = [...picker.matchAll(/<section class="picker-block" aria-label="([^"]+)"(?: hidden)?>/g)].map((m) => m[1]);
+  assert.deepEqual(blockLabels, ["供应商范围", "模型选取", "检测模式", "超时设置"], "四类检测设置应各自独立分区");
+  const modeStart = picker.indexOf('aria-label="检测模式"');
+  const timeoutStart = picker.indexOf('aria-label="超时设置"');
+  const modeBlock = picker.slice(modeStart, timeoutStart);
+  assert.ok(modeBlock.includes('id="mode-group"') && modeBlock.includes('id="mode-hint"'), "检测模式区应包含粒度选择与提示");
+  assert.equal(modeBlock.includes('id="timeout-select"'), false, "检测模式区不应混入超时选择");
+  const timeoutBlock = picker.slice(timeoutStart, picker.indexOf('id="settings-bar"'));
+  assert.ok(timeoutBlock.includes('id="timeout-select"'), "超时设置区应包含超时选择");
+
+  // 模型选取区：#model-toggle → #model-selected → #model-panel
+  const blockStart = html.indexOf('<section class="picker-block" aria-label="模型选取"');
+  assert.notEqual(blockStart, -1, "应有「模型选取」picker-block");
   const blockEnd = html.indexOf("</section>", blockStart);
   assert.notEqual(blockEnd, -1);
   const block = html.slice(blockStart, blockEnd);
   const iToggle = block.indexOf('id="model-toggle"');
   const iSelected = block.indexOf('id="model-selected"');
   const iPanel = block.indexOf('id="model-panel"');
-  assert.ok(iToggle !== -1 && iSelected !== -1 && iPanel !== -1, "第二个 picker-block 应含 #model-toggle / #model-selected / #model-panel");
+  assert.ok(iToggle !== -1 && iSelected !== -1 && iPanel !== -1, "模型选取 picker-block 应含 #model-toggle / #model-selected / #model-panel");
   assert.ok(iToggle < iSelected && iSelected < iPanel, "#model-selected 应位于 #model-toggle 之后、#model-panel 之前");
 
   // #model-selected 初始 hidden，且是 .msel
@@ -1236,6 +1254,9 @@ test("前端静态（app.js 标记）：已选模型列表与设置保存 / 恢�
     assert.ok(appJs.includes(needle), `app.js 缺少标记「${needle}」`);
   }
 
+  assert.match(appJs, /function activateWorkspaceView\(view\) \{[\s\S]*?picker\.hidden = !isPickerView;[\s\S]*?resultsView\.hidden = isPickerView;/, "菜单切换应控制设置区与结果区显示");
+  assert.match(appJs, /for \(const link of workspaceLinks\) \{\s*link\.addEventListener\("click", \(\) => \{/ , "所有垂直菜单项应绑定点击切换");
+
   // 已选模型列表的渲染细节
   assert.match(appJs, /mselCount\.textContent = String\(keys\.length\);/);
   assert.match(appJs, /mselMeta\.textContent = "来自 " \+ providerIds\.size \+ " 个供应商";/);
@@ -1285,7 +1306,7 @@ test("前端静态（app.js 行为）：400ms 防抖保存、PUT 载荷、事件
   assert.match(appJs, /async function saveSettings\(options\) \{/);
   assert.match(
     appJs,
-    /const res = await fetch\("api\/settings", \{\s*method: "PUT",\s*headers: \{ "content-type": "application\/json" \},\s*body: JSON\.stringify\(currentSettingsPayload\(\)\),\s*\}\);/,
+    /const res = await fetch\("api\/settings", \{\s*method: "PUT",\s*headers: \{ "content-type": "application\/json" \},\s*body: JSON\.stringify\(currentSettingsPayload\(\)\),\s*signal: AbortSignal\.timeout\(10000\),\s*\}\);/,
   );
   assert.match(appJs, /setSettingsStatus\("设置已保存（" \+ stamp \+ "）", "saved"\);/);
   assert.match(appJs, /setSettingsStatus\("保存设置失败：" \+ errText\(e\), "error"\);/);
@@ -1293,7 +1314,8 @@ test("前端静态（app.js 行为）：400ms 防抖保存、PUT 载荷、事件
   assert.match(appJs, /settingsStatus\.classList\.remove\("saving", "saved", "error"\);/);
 
   // fetchSettings 读 GET api/settings（no-store）
-  assert.match(appJs, /async function fetchSettings\(\) \{\s*const res = await fetch\("api\/settings", \{ cache: "no-store" \}\);/);
+  assert.match(appJs, /async function fetchSettings\(\) \{\s*const res = await fetch\("api\/settings", \{ cache: "no-store", signal: AbortSignal\.timeout\(10000\) \}\);/);
+  assert.match(appJs, /\$\("settings-retry"\)\.addEventListener\("click", \(\) => saveSettings\(\)\)/);
   assert.match(appJs, /if \(when\) setSettingsStatus\("已恢复上次保存的设置（" \+ when \+ "）", ""\);/);
 
   // 事件绑定：已选模型列表（toggle / clear / 单个移除）、恢复默认、超时、模型范围
@@ -1414,6 +1436,8 @@ test("前端样式（已选模型 / 设置栏 / 美化）：新选择器齐备�
     ".settings-reset",
     ".link-btn",
     ".link-btn.danger",
+    ".workspace-nav",
+    ".workspace-link",
     ".model-toggle.has-models",
   ]) {
     assert.ok(css.includes(sel), `style.css 缺少 ${sel} 规则`);
@@ -1459,6 +1483,8 @@ test("前端样式（已选模型 / 设置栏 / 美化）：新选择器齐备�
   assert.ok(block720.includes(".msel-name"), "720px 应限制 .msel-name 宽度");
   assert.ok(block720.includes(".msel-prov"), "720px 应限制 .msel-prov 宽度");
   assert.match(block720, /\.msel-name\s*\{[^}]*max-width/, "720px 的 .msel-name 应设 max-width");
+  assert.ok(block720.includes(".workspace"), "720px 应将工作区折叠为单列");
+  assert.ok(block720.includes(".workspace-nav"), "720px 应调整侧栏导航布局");
   assert.ok(block420.includes(".msel-chip"), "420px 应调整 .msel-chip 内边距");
   assert.match(block420, /\.msel-list\s*\{[^}]*--msel-chip-h:\s*calc\(/, "420px 应同步调整 --msel-chip-h，避免折叠态裁出半截 chip");
   assert.match(block420, /\.msel-name\s*\{[^}]*max-width/, "420px 的 .msel-name 应设更窄的 max-width");
@@ -1666,4 +1692,183 @@ test("文档一致性（介绍精简）：description 与 summary 中文且短�
   assert.ok(changelog.indexOf("## [0.1.1]") < oldStart, "0.1.1 段应在 0.1.0 段之上");
   assert.ok(changelog.indexOf("## [0.1.2]") < changelog.indexOf("## [0.1.1]"), "0.1.2 段应在 0.1.1 段之上");
   assert.equal((changelog.match(/^## \[/gm) || []).length, 3, "CHANGELOG 应有 3 个版本段（0.1.2 / 0.1.1 / 0.1.0）");
+});
+
+test("自动体检：跨供应商模型任务共享全局并发池", async (t) => {
+  const configDir = makeEmptyConfigDir(t);
+  const runner = new Runner({ configDir, log: () => {} });
+  runner.details = { runId: "pool-regression", providers: {} };
+  runner.persistSoon = () => {};
+  runner._runLog = () => {};
+  runner._appendLedger = () => {};
+  runner._savePicks = async () => ({ ok: true });
+
+  let active = 0;
+  let maxActive = 0;
+  const starts = [];
+  runner._cli = async (args) => {
+    const providerId = args[2];
+    const model = args[3];
+    starts.push(`${providerId}/${model}`);
+    active++;
+    maxActive = Math.max(maxActive, active);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    active--;
+    return { code: 0, stdout: `✓ 1 ms · ${model}`, stderr: "", timedOut: false, aborted: false };
+  };
+
+  const makeItem = (id, prefix) => {
+    const provider = { id, models: [] };
+    const candidates = [`${prefix}-1`, `${prefix}-2`];
+    const summary = {
+      id,
+      status: "pending",
+      phase: "pending",
+      ok: 0,
+      failed: 0,
+      unknown: 0,
+      skipped: 0,
+      untested: 0,
+      tested: 0,
+      changed: false,
+      matched: true,
+      modelsTotal: candidates.length,
+      oldPicks: [],
+      newPicks: [],
+    };
+    return {
+      id,
+      provider,
+      providerAfter: provider,
+      candidates,
+      refresh: "ok",
+      pluginCatalog: true,
+      summary,
+    };
+  };
+  const a = makeItem("p-a", "a");
+  const b = makeItem("p-b", "b");
+  const run = {
+    id: "pool-regression",
+    providers: { "p-a": a.summary, "p-b": b.summary },
+    active: {},
+    progress: {
+      providersDone: 0,
+      providersMatched: 0,
+      modelsTotal: 4,
+      modelsTested: 0,
+      modelsUntested: 0,
+      modelsOk: 0,
+      modelsFailed: 0,
+      modelsUnknown: 0,
+      changed: 0,
+    },
+    heartbeatAt: Date.now(),
+  };
+  const settings = { chunkSize: 4, mode: "all", keepUnknown: true, targetAddPicks: true };
+  const modelPool = createTaskPool(2, () => runner.cancelled);
+
+  await Promise.all([
+    runner._testProvider(run, a, settings, modelPool),
+    runner._testProvider(run, b, settings, modelPool),
+  ]);
+
+  assert.equal(maxActive, 2, "模型任务应受同一个全局并发上限约束");
+  assert.deepEqual(
+    new Set(starts.slice(0, 2)),
+    new Set(["p-a/a-1", "p-b/b-1"]),
+    "首批任务应同时来自两个供应商，不能按供应商整批串行",
+  );
+  assert.equal(run.progress.modelsTested, 4);
+  assert.equal(run.progress.modelsOk, 4);
+
+  const singleProvider = makeItem("p-c", "c");
+  const singleRun = {
+    ...run,
+    providers: { "p-c": singleProvider.summary },
+    active: {},
+    progress: {
+      ...run.progress,
+      providersDone: 0,
+      providersMatched: 0,
+      modelsTotal: singleProvider.candidates.length,
+      modelsTested: 0,
+      modelsUntested: 0,
+      modelsOk: 0,
+      modelsFailed: 0,
+      modelsUnknown: 0,
+      changed: 0,
+    },
+  };
+  const singleProviderPool = createTaskPool(2, () => runner.cancelled);
+  starts.length = 0;
+  active = 0;
+  maxActive = 0;
+  await runner._testProvider(singleRun, singleProvider, settings, singleProviderPool);
+
+  assert.equal(maxActive, 2, "同一供应商的模型也应并行占用全局槽位");
+  assert.deepEqual(new Set(starts.slice(0, 2)), new Set(["p-c/c-1", "p-c/c-2"]));
+  assert.equal(singleRun.progress.modelsTested, 2);
+  assert.equal(singleRun.progress.modelsOk, 2);
+});
+test("供应商禁用/启用：POST /api/provider/disable 修改 off 并备份，支持恢复启用与对象映射", async (t) => {
+  const dir = makeEmptyConfigDir(t);
+  const file = join(dir, "providers.json");
+  const original = JSON.stringify(
+    {
+      providers: [
+        { id: "p-a", name: "Provider A" },
+        { id: "p-b", name: "Provider B", key: "secret", models: ["m"] },
+      ],
+      order: ["p-a", "p-b"],
+      groups: {},
+    },
+    null,
+    2,
+  );
+  writeFileSync(file, original, "utf8");
+  const service = await startServiceFor(t, dir);
+  const post = async (body) => {
+    const res = await fetch(service.url + "api/provider/disable", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, body: await res.json() };
+  };
+
+  const disabled = await post({ id: "p-b" });
+  assert.equal(disabled.status, 200);
+  assert.equal(disabled.body.ok, true);
+  assert.equal(disabled.body.off, true);
+  assert.equal(disabled.body.changed, true);
+  assert.equal(disabled.body.mode, "disabled");
+  assert.ok(existsSync(disabled.body.backup), "禁用前应备份 providers.json");
+  assert.equal(readFileSync(disabled.body.backup, "utf8"), original);
+  let doc = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(doc.providers.find((p) => p.id === "p-b").off, true);
+  assert.equal(doc.providers.find((p) => p.id === "p-a").off, undefined, "只改目标供应商的 off");
+  assert.deepEqual(doc.order, ["p-a", "p-b"]);
+  assert.equal(doc.providers.find((p) => p.id === "p-b").key, "secret", "其他配置字段应保留");
+
+  const again = await post({ id: "p-b", off: true });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.changed, false, "已是目标状态时不重复写盘");
+
+  const enabled = await post({ id: "p-b", off: false });
+  assert.equal(enabled.status, 200);
+  assert.equal(enabled.body.off, false);
+  assert.equal(enabled.body.mode, "enabled");
+  doc = JSON.parse(readFileSync(file, "utf8"));
+  assert.equal(doc.providers.find((p) => p.id === "p-b").off, false);
+
+  assert.equal((await post({})).status, 400);
+  assert.equal((await post({ id: "p-b", off: "yes" })).status, 400);
+  assert.equal((await post({ id: "missing" })).status, 404);
+
+  writeFileSync(file, JSON.stringify({ "p-map": { id: "p-map", name: "Map", off: true } }), "utf8");
+  const mapped = _internal.setProviderOffInConfig(dir, "p-map", false);
+  assert.equal(mapped.ok, true);
+  assert.equal(mapped.changed, true);
+  assert.equal(JSON.parse(readFileSync(file, "utf8"))["p-map"].off, false);
 });

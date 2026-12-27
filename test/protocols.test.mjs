@@ -1816,8 +1816,9 @@ test("前端静态检查：搜索纯函数与交互标记齐备（tokenize / 子
   ]) {
     assert.ok(appJs.includes(marker), `app.js 缺少 ${marker}`);
   }
-  // 两个搜索框都通过 bindSearchBox 绑定（本次结果 + 详情）
-  assert.equal((appJs.match(/bindSearchBox\(/g) || []).length, 3, "bindSearchBox 应定义 1 次 + 调用 2 次");
+  // 三处搜索复用同一套输入法、清空与 Escape 行为。
+  assert.equal((appJs.match(/bindSearchBox\(/g) || []).length, 4, "供应商、结果、详情搜索应共用 bindSearchBox");
+  assert.match(appJs, /bindSearchBox\(providerSearch, \$\("provider-clear"\), filterPicker,/);
 
   // ---- 与状态筛选叠加（先 filter 再 search）----
   assert.ok(appJs.includes("applySearch(byFilter, runSearch)"), "本次结果应先按 runFilter 过滤再按搜索过滤");
