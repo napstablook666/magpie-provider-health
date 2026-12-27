@@ -89,9 +89,9 @@ This repository is an enhanced fork of [Qiqi-Cici/magpie-provider-health](https:
 - **Expandable layers**: provider row → model sub-row (model name + protocol badge | status | latency | detail) → that model's attempt panel (index, protocol, HTTP status code, status pill, latency, detail).
 - **Clickable summary cards**: the five cards at the top (providers / usable / partial / failing / disabled · no models) double as a status filter — press "Failing" to show only failing rows, press it again (or press "Providers") to go back to all. The numbers always count the whole run.
 - **Fuzzy search**: matches the provider name, the provider id and model names; space-separated keywords are AND-ed, matching is case-insensitive, a substring hit wins and otherwise a subsequence match is used (`dsv4` finds `deepseek-v4.1-flash`), and matched characters are highlighted. Search stacks with the status filter.
-- **Check records**: every run that produced results leaves a local snapshot (time, scope, granularity, timeout, model scope, summary and per-provider rows including model details and attempts), at most 50 records, surviving a magpie restart; the list has checkboxes with select-all / indeterminate and bulk delete, and the detail view can filter, expand and delete that record.
+- **Check records**: manual snapshots (blue pointer) and finished automatic runs (purple clock) share a newest-first list. Both the list and detail view identify the source. The last 50 manual records and 20 automatic runs are retained separately.
 - **Interrupted records**: while a check runs it keeps writing a `provider-health-current.json` snapshot; if the plugin host is restarted by magpie or the service is stopped, the next start finishes that snapshot off as an `interrupted` record (unfinished models / providers become "已中断", everything already probed is kept) — a check you started no longer disappears without a trace.
-- **Records refresh themselves**: when a check finishes while you are on the Check records tab, the list and the tab counter reload with the new record; if you had a record detail open, the view returns to the list so the new record is not hidden behind it.
+- **Records refresh themselves**: when a manual check finishes while you are on the Check records tab, the list and the tab counter reload with the new record; if you had a record detail open, the view returns to the list so the new record is not hidden behind it.
 
 ### Experience and safety
 
@@ -132,7 +132,7 @@ flowchart LR
 5. **Probe protocols** — a `baseAPI` of `chat` / `responses` / `anthropic` / `gemini` maps to a protocol (`anthropic` → `messages`) and is moved to the front of the fallback chain, with the rest of `chat → responses → messages → gemini` following in order (deduplicated). Each model walks its own chain: Messages also sends `anthropic-version: 2023-06-01`, vector models only `POST /v1/embeddings`. The **per-model, per-attempt** timeout is the run's `timeoutMs` (request body → plugin option `timeoutMs` → default 30000 ms).
 6. **Classification and fallback** — classifies by HTTP status code and error message (compatible with OpenAI `{error:{message}}`, Anthropic `{type:"error",error:{message}}`, Gemini `{error:{code,message,status}}` and plain-text / HTML bodies). The next protocol is tried **only** when the previous attempt was a protocol/model mismatch (`status === "model"`, or HTTP 404 / 405 / 501); an `ok` stops immediately, and `auth / quota / rate / region / risk / timeout / network / upstream / bad / empty` stop immediately too — those are provider-level problems, so switching protocol would only cost money or trigger risk control. When everything fails, the final status, detail, HTTP code and latency come from the **first** attempt, while every attempt is kept in `attempts`.
 7. **Roll-up** — every finished model recomputes its provider's roll-up (all usable / partial / all failing); a provider only counts as done (`state.done`) once all of its models finished, while `state.modelTotal` / `state.modelDone` report model-level progress.
-8. **Persist records** — when a run produces results, it is appended as a snapshot to `provider-health-history.json` in the config directory (atomic write, at most 50 records), including the granularity, the per-model timeout, the hand-picked model keys, the model scope, each provider's model details and attempt trace.
+8. **Persist records** — when a manual run produces results, it is appended as a snapshot to `provider-health-history.json` in the config directory (atomic write, at most 50 records), including the granularity, the per-model timeout, the hand-picked model keys, the model scope, each provider's model details and attempt trace.
 9. **In-flight snapshot and interruption recovery** — a run immediately writes its state atomically to `provider-health-current.json` in the same directory (a `*.tmp` file renamed into place, then throttled to at most one update per 800 ms as models finish). A normal finish writes the history record first and deletes the snapshot; if the host is restarted by magpie or the service is stopped, the snapshot stays on disk and the next start, **after it has bound the port successfully**, turns it into an `interrupted` record (unfinished models / providers become `interrupted`, multi-model providers are rolled up again, `finishedAt` is the recovery time, `error` explains the interruption) and deletes it. A standby instance that could not bind the port yet never finishes off a snapshot the old host may still be writing.
 10. **Sandbox compatibility** — the page has an opaque origin (`Origin: null`), so the service explicitly allows it and answers `OPTIONS` preflight requests, letting `fetch` reach the local service.
 
@@ -274,11 +274,16 @@ Search stacks with the status filter — the filter runs first, then the search 
 
 ### Check records
 
-The page has two tabs: **This run** shows the latest check (including live progress); **Check records (N)** lists past snapshots newest first.
+**This run** shows the latest manual check. **Automatic checks** keeps the settings, controls, live progress and a link to **Check records (N)**. Records appear automatically in descending order of finish time. When only a start time is available, the list labels it as such.
 
+**Automatic records (read-only)**: the service records scheduled and on-demand runs even with the page closed. `last` and `history` in `provider-auto-state.json` are deduplicated by run ID. The latest 20 runs exclude manual follow-up probes. Completion does not mean every model passed. Details distinguish usable, failed, unknown, skipped and untested models, with errors, unmatched IDs and pick changes where recorded. Cancellations, errors, failed refreshes and runs without matches also appear.
+
+`provider-auto-details/<runId>.json` holds per-run details (the latest 20 automatic runs and 10 separate provider rechecks). Only matching run IDs are used, including when falling back to `provider-auto-details.json`. Older records may show partial details, provider totals or just the run summary. Missing data is never inferred from current settings or the ledger.
+
+**Manual records**:
 - Each row shows its finish time, scope ("全量检测 · 逐个模型" or "指定 N 个供应商 · 快速", or "指定 N 个模型 · 逐个模型" for a hand-picked model check) and summary badges (usable / partial / failing / disabled).
 - When a check finishes while you are on this tab the list and the tab counter reload with the new record; if a record detail was open, the view returns to the list first. A run that was interrupted shows up on the next start as an "已中断" record at the top (`error` explains why, unfinished models / providers are marked "已中断" and counted as failing).
-- The list has checkboxes: a select-all box in the header (indeterminate when only some are ticked) and one per row; the toolbar shows "N selected" and **Delete selected (N)** on the left (disabled while nothing is selected) and **Clear history** on the right — both deletes need a **second click** to confirm.
+- The list has checkboxes: a select-all box in the header (indeterminate when only some are ticked) and one per row; the toolbar shows "N selected" and **Delete selected (N)** on the left (disabled while nothing is selected) and **Clear manual records** on the right — both deletes need a **second click** to confirm.
 - Each row's "usable X / partial Y / failing Z / disabled W" badges are clickable and open the record with that filter already applied.
 - Clicking a row (or **View**) opens a read-only detail view with finish time, scope, mode, timeout (e.g. `30 秒`, `—` for old records), gateway and the selected provider ids at the top (plus a "指定模型" entry listing the full keys and a "模型范围" entry — `不限供应商` / `启用的供应商` — when models were hand-picked), an "All / Usable / Partial / Failing / Disabled" filter and the same grouped result table below, and **Delete this record** in the top-right corner.
 - Inside the detail view the five summary cards and the segmented filter share one filter state, so clicking either one updates the other; when a filter matches nothing, the page shows "没有符合筛选条件的供应商" together with a "查看全部" button.
@@ -330,7 +335,7 @@ Restart the plugin host (or toggle the plugin off and on in magpie) for a new po
 - Cross-origin access is granted only to magpie's sandboxed page (opaque origin `Origin: null`) and the service's own origin; other website origins are rejected (allowed methods: `GET`, `POST`, `PUT`, `DELETE`, `OPTIONS`).
 - **Dashboard and local configuration**: `/api/providers` omits key fields and `baseAPI`. The plugin reads `providers.json` locally. For automatic checks and rechecks, it looks for a configured `key` or `keys` and a protocol endpoint to decide whether to stream through the gateway.
 - **Full backups may contain API keys and account credentials.** In the config directory, `provider-health-backups/` holds copies made before enabling, disabling or removing providers or clearing model picks. `provider-auto-backups/` holds copies made when automatic checks and provider rechecks start. Both copy `providers.json` without redaction. Restrict access to both directories as you would the original file. Keep them out of version control, support tickets and shared logs. Deleting check records does not delete these backups.
-- Check records are written to `provider-health-history.json` in magpie's config directory (at most 50 records). They store only the granularity, the per-model timeout, the hand-picked model keys, the model scope, provider id / name, status, tested model and model details (model name / status / protocol that answered / latency / error summary), and the per-attempt trace (protocol / status / HTTP code / latency / error summary) — **no API keys and no request or response bodies**. The file stays on this machine and can be pruned per record, in bulk, or cleared from the page.
+- Manual check records are written to `provider-health-history.json` in magpie's config directory (at most 50 records). They store only the granularity, the per-model timeout, the hand-picked model keys, the model scope, provider id / name, status, tested model and model details (model name / status / protocol that answered / latency / error summary), and the per-attempt trace (protocol / status / HTTP code / latency / error summary) — **no API keys and no request or response bodies**. The file stays on this machine and can be pruned per record, in bulk, or cleared from the page.
 - Check settings live in `provider-health-settings.json` next to the history file and only hold provider ids, hand-picked model keys (`provider/model`), the model scope, the granularity and the per-model timeout — **no API keys**; the file stays on this machine.
 - While a check is running an extra `provider-health-current.json` snapshot is written next to it (same kind of summary data, no keys and no bodies) so a host restart can finish the run off as an `interrupted` record; it is deleted as soon as the run finishes normally, and also deleted after a successful recovery or when the snapshot is corrupt, so it never lingers.
 - The page never uses `alert` / `confirm` / `prompt` (sandboxed iframes block them) — every delete needs a second click instead — and renders all data through `textContent` without string-concatenated HTML.
@@ -352,11 +357,11 @@ Restart the plugin host (or toggle the plugin off and on in magpie) for a new po
 | `POST` | `/api/provider/disable` | `{ id, off }`: `true` disables the provider (default); `false` enables it. |
 | `POST` | `/api/provider/remove` | `{ id }`: remove an ordinary provider or hide a plugin or account provider. |
 | `POST` | `/api/models/remove` | `{ confirmed: true, items: [{ providerId, modelId }] }`: remove only the specified picks, keeping the candidate catalog. Returns `removed` and `skipped`. |
-| `GET` | `/api/history` | `{ items: [...] }`, record summaries without `results` / `attempts`, newest first |
-| `GET` | `/api/history/:id` | `{ record: {...} }` including `results`; `404` when missing |
-| `POST` | `/api/history/delete` | Bulk delete with body `{ "ids": ["…"] }`, returns `{ deleted: N, ids: [...] }` |
-| `DELETE` | `/api/history/:id` | `{ deleted: true }`; `404` when missing |
-| `DELETE` | `/api/history` | `{ cleared: true, removed: N }` |
+| `GET` | `/api/history` | `{ items: [...] }`, newest first, with `source` (`manual` or `auto`); `?keys=1` returns only `{ keys: [...] }` |
+| `GET` | `/api/history/:id` | `{ record: {...} }` with manual `results` or automatic (`auto:<runId>`) `counts`, `coverage` and `providers`; `404` when missing |
+| `POST` | `/api/history/delete` | Bulk delete manual records with `{ "ids": ["…"] }`, returns `{ deleted: N, ids: [...] }` |
+| `DELETE` | `/api/history/:id` | Delete a manual record, `{ deleted: true }`; `404` for missing or automatic records |
+| `DELETE` | `/api/history` | Clear only manual records, `{ cleared: true, removed: N }` |
 
 Before changing a provider’s status or removing a provider or model pick, the service copies the full `providers.json` to `provider-health-backups/`. If the backup fails, the file stays unchanged. These requests return `409 busy` during a manual or automatic check, or while the target provider is being rechecked. Automatic checks and rechecks use `provider-auto-backups/` instead. A backup failure is logged and the run may still update picks. For handling both sets of sensitive files, see [Privacy & Security](#privacy--security).
 
@@ -483,7 +488,7 @@ It is a provider-level roll-up that only appears in per-model mode: some of the 
 <details>
 <summary><b>Why do results survive a page reload but not a magpie restart?</b></summary>
 
-"This run" lives in the plugin host's memory and is cleared when magpie restarts or the plugin reloads. Every run that produced results is also recorded in **Check records**, which is stored on disk in `provider-health-history.json` inside magpie's config directory (`~/.config/magpie/provider-health-history.json`, last 50 records), so you can still review it after a restart. Runs that only errored and produced no results are not recorded.
+"This run" lives in the plugin host's memory and is cleared when magpie restarts or the plugin reloads. Manual runs with results are also saved to `~/.config/magpie/provider-health-history.json` (last 50 records) and survive a restart. Automatic runs are stored separately, including errors.
 
 </details>
 
@@ -497,9 +502,9 @@ Search for a name or ID under **供应商范围** and choose **仅选匹配**. T
 <details>
 <summary><b>Where are the records stored, and how do I delete them (including in bulk)?</b></summary>
 
-In `provider-health-history.json` in magpie's config directory (`{ version: 1, records: [...] }`, newest first, at most 50 records — the oldest is dropped beyond that).
+Manual records live in `provider-health-history.json` in magpie's config directory (`{ version: 1, records: [...] }`, newest first, at most 50). Automatic records use `provider-auto-state.json` and the corresponding detail files.
 
-In the **Check records** tab every record has a checkbox, and the header checkbox selects all of them (showing an indeterminate state when only some are ticked). Once you have a selection, the toolbar shows "N selected" on the left — press **Delete selected (N)** and confirm with a second click to delete them in one go (via `POST /api/history/delete`, a single disk write, unknown ids ignored). A single record can be deleted from its row, the whole record from **Delete this record** in the detail view, and **Clear history** wipes everything — all of them ask for a second click to confirm (sandboxed pages cannot use browser dialogs). Deletions are written back to the file.
+In **Check records**, single deletion, select-all, **Delete selected** and **Clear manual records** apply only to manual snapshots. Deletions require a second click to confirm. Automatic records are read-only.
 
 </details>
 
@@ -582,7 +587,7 @@ magpie-provider-health/
 
 ### Test coverage
 
-Eight test files, 192 cases, all run with `node --test`:
+Eight test files, 198 cases, all run with `node --test`:
 
 - **Unit tests** (`test/plugin.test.mjs`) — mapping HTTP status codes and error messages to statuses; model selection priority.
 - **End-to-end** (`test/plugin.test.mjs`) — local mock gateway covering every status and result ordering.

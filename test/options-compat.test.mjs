@@ -1136,11 +1136,15 @@ test("指定模型的历史：记录带 modelFilter / timeoutMs，摘要不含 r
     "providerScope",
     "scope",
     "selected",
+    "source",
     "startedAt",
+    "status",
     "summary",
     "timeoutMs",
     "total",
   ]);
+  assert.equal(item.source, "manual");
+  assert.equal(item.status, "done");
   assert.equal(item.providerScope, null, "未传 providerScope 时摘要里应为 null");
   assert.deepEqual(item.modelFilter, ["mock-a/m1", "mock-a/m2"]);
   assert.equal(item.timeoutMs, 15000);
@@ -1155,6 +1159,8 @@ test("指定模型的历史：记录带 modelFilter / timeoutMs，摘要不含 r
   }
 
   const record = await getRecord(service.url, item.id);
+  assert.equal(record.source, item.source);
+  assert.equal(record.status, item.status);
   assert.deepEqual(record.modelFilter, ["mock-a/m1", "mock-a/m2"]);
   assert.equal(record.timeoutMs, 15000);
   assert.deepEqual(record.results.map((r) => r.id), ["mock-a"], "详情 results 只含命中供应商");

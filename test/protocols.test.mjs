@@ -1349,7 +1349,7 @@ test("前端静态检查：语法通过、无弹窗、零 innerHTML、id 与 ind
 
   const ui = html + "\n" + appJs;
   // 标签页与批量删除
-  for (const kw of ["本次结果", "检测记录", "删除所选", "清空历史", "已选", "history-check-all", "detail-delete", "filter-all"]) {
+  for (const kw of ["本次结果", "检测记录", "删除所选", "清空手动记录", "已选", "history-check-all", "detail-delete", "filter-all"]) {
     assert.ok(ui.includes(kw), `前端缺少「${kw}」`);
   }
   // 详情筛选与逐次尝试面板

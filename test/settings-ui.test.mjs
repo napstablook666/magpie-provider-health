@@ -1927,6 +1927,7 @@ async function openDashboard({ state, record, settings, providers, respond } = {
     setAttribute() {}
     removeAttribute() {}
     focus() {}
+    prepend(...children) { this.children.unshift(...children); }
     click() { if (!this.disabled) this.dispatchEvent(new Event("click")); }
     input(value) { this.value = value; this.dispatchEvent(new Event("input")); }
   }
@@ -1951,9 +1952,9 @@ async function openDashboard({ state, record, settings, providers, respond } = {
     "api/model-catalog": { models: [] },
     "api/provider/fallback": { active: [] },
     "api/state": state ?? { running: false, results: [] },
-    "api/history": { items: record ? [_internal.toHistorySummary(record)] : [] },
+    "api/history": { items: record ? [_internal.manualHistory(_internal.toHistorySummary(record))] : [] },
   };
-  if (record) data["api/history/" + record.id] = { record };
+  if (record) data["api/history/" + record.id] = { record: _internal.manualHistory(record) };
   async function request(path, options) {
     const body = options.body && JSON.parse(options.body);
     requests.push({ path, body });
@@ -1962,11 +1963,12 @@ async function openDashboard({ state, record, settings, providers, respond } = {
     return { ok: true, json: async () => structuredClone(result) };
   }
   const document = Object.assign(new EventTarget(), {
+    createElementNS: () => new Element(),
     getElementById: $, createElement: () => new Element(), createDocumentFragment: () => new Element(),
     createTextNode: (textContent) => ({ textContent }), documentElement: new Element(),
   });
   runInNewContext(readFileSync(join(APP_DIR, "app.js"), "utf8"), {
-    window: { addEventListener() {}, ProviderHealthApi: { apiFetch: request, readModelCatalog }, isSecureContext: true, scrollTo() {} },
+    window: { addEventListener() {}, setInterval() {}, ProviderHealthApi: { apiFetch: request, readModelCatalog }, isSecureContext: true, scrollTo() {} },
     document, navigator: { clipboard: { writeText: (text) => copies.push(text) } },
     URLSearchParams, location: { search: "" }, AbortSignal,
     setTimeout(fn) {
@@ -2179,7 +2181,7 @@ test("结果管理：筛选撤销隐藏选择与旧确认，操作仅限可见 I
       assert.match(view("foot").textContent, /范围：指定 2 个模型/);
       assert.equal(view("result-selected").textContent, "已选 0 / 当前 1 个");
       const row = view("history-tbody").children[0].children[0];
-      assert.equal(row.children[3].textContent, "可用 1部分 0异常 1停用 0");
+      assert.equal(row.children[3].textContent, "已完成 · 供应商可用 1部分 0异常 1停用 0");
       row.click();
       await flush();
       assert.match(view("detail-meta").textContent, /范围指定 2 个模型/);
@@ -2272,7 +2274,7 @@ test("实时结果、页脚与历史列表和详情：范围、状态和计数�
       assert.ok($("foot").textContent.includes("范围：" + scope));
       const row = $("history-tbody").children[0].children[0];
       assert.equal(row.children[2].textContent, $("run-summary").textContent);
-      assert.equal(row.children[3].textContent, "可用 0部分 1异常 1停用 0");
+      assert.equal(row.children[3].textContent, (history === recovered ? "已中断" : "已完成") + " · 供应商可用 0部分 1异常 1停用 0");
       row.click();
       await flush();
       assert.ok($("detail-meta").textContent.includes("范围" + scope));

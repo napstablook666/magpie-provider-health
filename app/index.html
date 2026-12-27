@@ -269,7 +269,7 @@
           <div class="history-actions">
             <span class="sel-count" id="history-selected">已选 0 条</span>
             <button id="history-bulk" class="mini danger" type="button" disabled>删除所选 (0)</button>
-            <button id="history-clear" class="mini danger" type="button">清空历史</button>
+            <button id="history-clear" class="mini danger" type="button" title="清空历史中的全部手动记录">清空手动记录</button>
           </div>
         </div>
         <p class="banner" id="history-error" hidden></p>
@@ -277,10 +277,10 @@
           <table class="history-tbl" id="history-tbl" hidden>
             <thead>
               <tr>
-                <th class="col-check"><input id="history-check-all" type="checkbox" aria-label="全选检测记录"></th>
-                <th class="col-time">完成时间</th>
+                <th class="col-check"><input id="history-check-all" type="checkbox" aria-label="全选手动记录"></th>
+                <th class="col-time">来源 / 时间</th>
                 <th class="col-scope">范围</th>
-                <th class="col-sum">汇总</th>
+                <th class="col-sum">运行状态 / 汇总</th>
                 <th class="col-actions">操作</th>
               </tr>
             </thead>
@@ -332,6 +332,7 @@
         </div>
         <p class="banner" id="d-banner" hidden></p>
         <section class="card">
+          <div id="auto-detail" hidden></div>
           <table class="result-tbl" id="d-tbl" hidden>
             <thead>
               <tr>

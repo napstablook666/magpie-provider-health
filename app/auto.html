@@ -96,15 +96,6 @@
   button.danger:hover:not(:disabled) { background: var(--bad-soft); }
   button.ghost { border-color: transparent; background: transparent; color: var(--muted); padding: 6px 10px; }
   button.ghost:hover:not(:disabled) { background: var(--panel); color: var(--ink); }
-  .stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
-  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 13px; padding: 13px 15px 12px; box-shadow: var(--shadow); min-width: 0; }
-  .stat .k { color: var(--muted); font-size: 12px; display: flex; align-items: center; gap: 5px; }
-  .stat .v { font-size: 24px; font-weight: 650; letter-spacing: -.02em; line-height: 1.25; margin-top: 2px; font-variant-numeric: tabular-nums; }
-  .stat .v small { font-size: 13px; font-weight: 500; color: var(--faint); letter-spacing: 0; }
-  .stat .d { color: var(--faint); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
-  .stat.good .v { color: var(--good); }
-  .stat.bad .v { color: var(--bad); }
-  .stat.warn .v { color: var(--warn); }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); margin-bottom: 14px; }
   .card-pad { padding: 16px 18px; }
   .controls { display: grid; gap: 13px; }
@@ -162,13 +153,11 @@
   }
   .scope-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 12px; }
   .progress-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 9px; }
-  .progress-head h2, .results-head h2 { margin: 0; font-size: 15px; font-weight: 650; }
+  .progress-head h2 { margin: 0; font-size: 15px; font-weight: 650; }
   .progress-title { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
   .progress-meta { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .bar { height: 8px; border-radius: 999px; background: var(--muted-soft); overflow: hidden; }
   .bar i { display: block; height: 100%; width: 0; border-radius: inherit; background: var(--accent); transition: width .4s ease; }
-  .bar.done i { background: var(--good); }
-  .bar.cancelled i, .bar.error i { background: var(--faint); }
   .active { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
   .active:empty { display: none; }
   .chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 550; }
@@ -178,59 +167,13 @@
     margin: 11px 0 0; padding: 11px 13px; border-radius: 9px; background: var(--code-bg); color: var(--code-ink);
     font: 12px/1.6 ui-monospace, "Cascadia Code", Consolas, monospace; max-height: 190px; overflow: auto; white-space: pre-wrap; word-break: break-word;
   }
-  .results-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 15px 18px 12px; }
-  .tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-  .seg { display: inline-flex; background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 2px; gap: 1px; }
-  .seg button { border: 0; background: transparent; padding: 4px 10px; border-radius: 7px; font-size: 12.5px; color: var(--muted); font-weight: 550; }
-  .seg button:hover { background: var(--panel); }
-  .seg button.on { background: var(--card); color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
-  input.search { background: var(--bg); border: 1px solid var(--line-strong); border-radius: 8px; padding: 5px 10px; width: 170px; }
-  .table-wrap { overflow-x: auto; border-top: 1px solid var(--line); }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th { text-align: left; color: var(--muted); font-size: 11.5px; font-weight: 600; letter-spacing: .02em; padding: 9px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; background: var(--card); }
-  th:first-child, td:first-child { padding-left: 18px; }
-  th:last-child, td:last-child { padding-right: 18px; }
-  td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
-  tbody tr:last-child td { border-bottom: 0; }
-  tr[data-id] { cursor: pointer; }
-  tr[data-id]:hover td { background: var(--panel); }
-  tr[data-id].expanded td { background: var(--panel); border-bottom-color: transparent; }
-  .pname { font-weight: 600; }
-  .pid { color: var(--faint); font-size: 11.5px; margin-top: 1px; }
-  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .num.ok { color: var(--good); font-weight: 600; }
-  .num.fail { color: var(--bad); font-weight: 600; }
-  .num.unknown { color: var(--warn); font-weight: 600; }
-  .num.zero { color: var(--faint); }
-  .picks.changed { color: var(--accent); font-weight: 600; }
-  .chev { display: inline-block; color: var(--faint); transition: transform .15s; font-size: 11px; }
-  tr.expanded .chev { transform: rotate(90deg); }
-  tr.detail-row td { padding: 0 18px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
-  .detail { border: 1px solid var(--line); border-radius: 10px; background: var(--card); overflow: hidden; }
-  .detail-head { padding: 9px 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); border-bottom: 1px solid var(--line); }
-  .detail-head b { color: var(--ink); font-weight: 600; }
-  .detail-err { margin: 0; padding: 8px 12px; color: var(--bad); background: var(--bad-soft); font-size: 12.5px; border-bottom: 1px solid var(--line); }
-  .detail table { font-size: 12.5px; }
-  .detail th { background: var(--card); padding: 7px 10px; }
-  .detail td { padding: 6px 10px; }
-  .detail td:first-child, .detail th:first-child { padding-left: 12px; }
-  .detail td:last-child, .detail th:last-child { padding-right: 12px; }
-  .detail .err-text { color: var(--muted); word-break: break-word; max-width: 460px; }
-  .empty { padding: 34px 18px; text-align: center; color: var(--muted); font-size: 13px; }
-  .history { background: transparent; box-shadow: none; }
-  .history summary { cursor: pointer; padding: 10px 4px; color: var(--muted); font-size: 13px; font-weight: 550; user-select: none; width: fit-content; }
-  .history summary:hover { color: var(--ink); }
-  .history-list { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 4px 14px; margin-top: 2px; }
-  .hrow { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 12.5px; color: var(--muted); flex-wrap: wrap; }
-  .hrow:last-child { border-bottom: 0; }
-  .hrow .when { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .chip { min-width: 0; overflow-wrap: anywhere; }
   .foot { color: var(--faint); font-size: 12px; margin: 18px 4px 0; display: grid; gap: 4px; }
   .foot code { word-break: break-all; }
   .toast { position: fixed; left: 50%; bottom: 26px; transform: translate(-50%, 14px); background: var(--ink); color: var(--bg); padding: 9px 16px; border-radius: 10px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; max-width: min(90vw, 520px); text-align: center; z-index: 50; box-shadow: 0 8px 24px rgba(0,0,0,.25); }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
   .toast.err { background: var(--bad); color: #fff; }
   @media (max-width: 860px) {
-    .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .wrap { padding: 18px 14px 36px; }
   }
   @media (max-width: 680px) {
@@ -257,12 +200,8 @@
     .seg { flex-wrap: wrap; }
   }
   @media (max-width: 560px) {
-    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .stat:last-child { grid-column: 1 / -1; }
-    .stat .v { font-size: 21px; }
     .wrap { padding: 14px 10px 30px; }
     .card-pad { padding: 14px 14px; }
-    .results-head { padding: 13px 14px 10px; }
   }
 </style>
 </head>
@@ -282,13 +221,6 @@
     </div>
   </header>
 
-  <section class="stats" aria-label="本轮统计">
-    <div class="stat"><div class="k">供应商</div><div class="v" id="stProviders">–</div><div class="d" id="stProvidersSub">尚未运行</div></div>
-    <div class="stat"><div class="k">候选模型</div><div class="v" id="stTotal">–</div><div class="d">目录 + 当前勾选</div></div>
-    <div class="stat good"><div class="k">可用</div><div class="v" id="stOk">–</div><div class="d">检测通过</div></div>
-    <div class="stat bad"><div class="k">不可用</div><div class="v" id="stFail">–</div><div class="d">明确失败</div></div>
-    <div class="stat warn"><div class="k">未判定</div><div class="v" id="stUnknown">–</div><div class="d">超时 / 限流 / 未测</div></div>
-  </section>
 
   <section class="card card-pad controls">
     <div class="row between">
@@ -296,6 +228,7 @@
         <h2>运行计划</h2>
         <span id="nextRun" class="hint"></span>
       </div>
+      <button type="button" id="viewHistory" class="ghost">查看检测记录 →</button>
     </div>
 
     <div class="row between">
@@ -353,7 +286,7 @@
     </div>
   </section>
 
-  <section class="card card-pad">
+  <section class="card card-pad" id="liveProgress" hidden>
     <div class="progress-head">
       <div class="progress-title">
         <h2 id="progTitle">运行进度</h2>
@@ -366,41 +299,6 @@
     <pre class="log" id="logBox" hidden></pre>
   </section>
 
-  <section class="card">
-    <div class="results-head">
-      <div class="row">
-        <h2>供应商结果</h2>
-        <span id="resultCount" class="hint"></span>
-      </div>
-      <div class="tools">
-        <div class="seg" id="filterSeg" role="group" aria-label="筛选结果">
-          <button type="button" data-filter="all" class="on">全部</button>
-          <button type="button" data-filter="match" hidden>命中指定</button>
-          <button type="button" data-filter="changed">有变化</button>
-          <button type="button" data-filter="issue">有问题</button>
-          <button type="button" data-filter="ok">有可用</button>
-        </div>
-        <input id="search" class="search" type="search" placeholder="搜供应商 id 或名称" aria-label="搜索供应商" autocomplete="off">
-      </div>
-    </div>
-    <div class="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>供应商</th><th>状态</th><th>可用</th><th>不可用</th><th>未判定</th><th>跳过</th><th>勾选</th><th>耗时</th><th></th>
-          </tr>
-        </thead>
-        <tbody id="resultBody">
-          <tr><td colspan="9"><div class="empty">还没有运行记录。点「立即运行一次」开始体检。</div></td></tr>
-        </tbody>
-      </table>
-    </div>
-  </section>
-
-  <details class="history" id="historyBox">
-    <summary id="historySummary">历史记录</summary>
-    <div class="history-list" id="historyList"></div>
-  </details>
 
   <div class="foot">
     <div>全量模式检测每个候选模型；指定模型模式只刷新目录并检测命中的指定模型（默认只把通过的指定模型新增进勾选）。检测会真实请求模型，可能消耗供应商额度；开始前会尝试完整备份 <code>providers.json</code>，备份可能含密钥，请勿分享。API Key 供应商走流式小任务探测（1+1 / 叮咚鸡），其余走 Magpie CLI。</div>
@@ -436,24 +334,11 @@
     cache: "no-store", signal: AbortSignal.timeout(15000), ...options,
   });
 
-  const STATUS = {
-    ok: ["完成", "good"], partial: ["部分可用", "warn"], no_valid: ["无可用模型", "bad"],
-    auth_failed: ["认证失败", "bad"], rate_limited: ["限流中止", "warn"], refresh_failed: ["刷新失败", "warn"],
-    save_failed: ["保存失败", "bad"], cancelled: ["已取消", "muted"], error: ["出错", "bad"],
-    pending: ["等待", "muted"], refresh: ["刷新目录", "info"], running: ["检测中", "info"], test: ["检测中", "info"], no_match: ["未命中", "muted"],
-  };
-  const KIND = { ok: ["可用", "good"], fail: ["不可用", "bad"], unknown: ["未判定", "warn"], skip: ["跳过", "muted"] };
-
   let payload = null;
-  let detailModels = new Map(); // `${runId}:${id}` -> {models, loading, error, at}
   let dirty = false;
   let saving = false;
   let online = false;
   let settingsVersion = 0;
-  let filter = "all";
-  let search = "";
-  let expandedId = null;
-  let logLoadedFor = "";
   let timer = null;
   let pollBusy = false;
   let savedForm = "";
@@ -471,16 +356,6 @@
     return date + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
   }
 
-  function fmtDuration(ms) {
-    if (ms == null || !Number.isFinite(ms) || ms < 0) return "–";
-    if (ms < 1000) return Math.round(ms) + " ms";
-    const s = Math.round(ms / 1000);
-    if (s < 60) return s + " 秒";
-    const m = Math.floor(s / 60);
-    if (m < 60) return m + " 分 " + (s % 60) + " 秒";
-    const h = Math.floor(m / 60);
-    return h + " 小时 " + (m % 60) + " 分";
-  }
 
   function fmtRelative(ms) {
     if (ms == null) return "";
@@ -516,24 +391,8 @@
   }
 
   function currentRun() { return payload?.state?.run || null; }
-  function currentLast() { return payload?.state?.last || null; }
   function leader() { return online && payload?.leader === true; }
 
-  function effectiveStatus(summary) {
-    if (!summary) return ["pending", "muted"];
-    if (summary.status && summary.status !== "pending") {
-      const hit = STATUS[summary.status] || [summary.status, "muted"];
-      return hit;
-    }
-    if (summary.phase === "refresh") return STATUS.refresh;
-    if (summary.phase === "test") return STATUS.running;
-    return STATUS.pending;
-  }
-
-  function statusBadge(summary) {
-    const [label, cls] = effectiveStatus(summary);
-    return `<span class="badge ${cls}">${esc(label)}</span>`;
-  }
 
   const picker = createTargetPicker({
     $, esc, request, onChange: markDirty,
@@ -569,12 +428,6 @@
   function updateModeUI() {
     const target = $("mode").value === "target";
     $("targetBox").hidden = !target;
-    const matchBtn = $("filterSeg").querySelector('button[data-filter="match"]');
-    if (matchBtn) matchBtn.hidden = !target;
-    if (!target && filter === "match") {
-      filter = "all";
-      for (const b of $("filterSeg").querySelectorAll("button")) b.classList.toggle("on", b.dataset.filter === "all");
-    }
   }
 
   function renderScope(scope) {
@@ -621,38 +474,9 @@
     updateSaveBtn();
   }
 
-  function renderStats() {
-    const run = currentRun();
-    const last = currentLast();
-    if (run) {
-      const p = run.progress || {};
-      $("stProviders").innerHTML = `${fmtInt(p.providersDone)} <small>/ ${fmtInt(run.totalProviders)}</small>`;
-      $("stProvidersSub").textContent = "本轮进度" + (p.changed ? ` · ${p.changed} 个选择有变化` : "");
-      $("stTotal").textContent = fmtInt(p.modelsTotal);
-      $("stOk").textContent = fmtInt(p.modelsOk);
-      $("stFail").textContent = fmtInt(p.modelsFailed);
-      $("stUnknown").textContent = fmtInt(p.modelsUnknown);
-    } else if (last) {
-      const c = last.counts || {};
-      $("stProviders").textContent = fmtInt(c.providers);
-      $("stProvidersSub").textContent = `${fmtInt(c.providersChanged)} 个选择有变化` + (last.mode === "target" ? ` · 命中 ${fmtInt(c.providersMatched)} 个` : "");
-      $("stTotal").textContent = fmtInt(c.modelsTotal);
-      $("stOk").textContent = fmtInt(c.modelsOk);
-      $("stFail").textContent = fmtInt(c.modelsFailed);
-      $("stUnknown").textContent = fmtInt(c.modelsUnknown);
-    } else {
-      $("stProviders").textContent = "–";
-      $("stProvidersSub").textContent = "尚未运行";
-      $("stTotal").textContent = payload?.scope ? fmtInt(payload.scope.models) : "–";
-      $("stOk").textContent = "–";
-      $("stFail").textContent = "–";
-      $("stUnknown").textContent = "–";
-    }
-  }
 
   function renderControls() {
     const run = currentRun();
-    const last = currentLast();
     const scope = payload?.scope || null;
     const isLeader = leader();
     const runBtn = $("runBtn");
@@ -682,15 +506,21 @@
     } else {
       nextEl.textContent = "";
     }
-    const backup = last?.backup;
-    $("backupFoot").hidden = !backup;
-    if (backup) $("backupFoot").innerHTML = "最近一次备份：<code>" + esc(backup) + "</code>";
     applyLeader();
   }
 
   function renderProgress() {
     const run = currentRun();
-    const last = currentLast();
+    const backup = payload?.state?.last?.backup;
+    $("backupFoot").hidden = !backup;
+    $("backupFoot").textContent = backup ? "最近一次备份：" + backup : "";
+    $("liveProgress").hidden = !run;
+    if (!run) {
+      $("activeChips").replaceChildren();
+      $("logBox").textContent = "";
+      $("progMeta").textContent = "";
+      return;
+    }
     const title = $("progTitle");
     const statusEl = $("progStatus");
     const meta = $("progMeta");
@@ -699,242 +529,29 @@
     const chips = $("activeChips");
     const logBox = $("logBox");
 
-    if (run) {
-      const p = run.progress || {};
-      let percent = 0;
-      if (run.phase === "refresh") {
-        percent = run.refreshTotal ? Math.round((run.refreshDone / run.refreshTotal) * 10) : 10;
-        title.textContent = `刷新模型目录 ${fmtInt(run.refreshDone)} / ${fmtInt(run.refreshTotal)}`;
-        statusEl.innerHTML = '<span class="badge info">刷新目录</span>';
-      } else {
-        const total = p.modelsTotal || 0;
-        const done = total ? Math.min(1, (p.modelsTested || 0) / total) : (run.totalProviders ? (p.providersDone || 0) / run.totalProviders : 0);
-        percent = Math.min(99, Math.round(10 + 89 * done));
-        title.textContent = run.mode === "target"
-          ? `检测指定模型 · 命中 ${fmtInt(run.matchedProviders || 0)} 个供应商 · 已处理 ${fmtInt(p.providersDone)} / ${fmtInt(run.totalProviders)}`
-          : `检测模型 · ${fmtInt(p.providersDone)} / ${fmtInt(run.totalProviders)} 个供应商`;
-        statusEl.innerHTML = '<span class="badge info">检测中</span>';
-      }
-      bar.className = "bar";
-      fill.style.width = Math.max(percent, 2) + "%";
-      meta.textContent = `已测 ${fmtInt(p.modelsTested || 0)} / ${fmtInt(p.modelsTotal || 0)} · 可用 ${fmtInt(p.modelsOk || 0)} · 不可用 ${fmtInt(p.modelsFailed || 0)} · 未判定 ${fmtInt(p.modelsUnknown || 0)}`;
-      const active = run.active || {};
-      const entries = Object.entries(active);
-      chips.innerHTML = entries.slice(0, 14).map(([id, what]) => `<span class="chip"><span class="mono">${esc(id)}</span> ${esc(what)}</span>`).join("") +
-        (entries.length > 14 ? `<span class="chip">+${entries.length - 14}</span>` : "");
-      const lines = run.logTail || [];
-      if (lines.length) {
-        logBox.hidden = false;
-        logBox.textContent = lines.join("\n");
-        logBox.scrollTop = logBox.scrollHeight;
-      } else {
-        logBox.hidden = true;
-      }
-      return;
-    }
-
-    chips.innerHTML = "";
-    if (last) {
-      const [label, cls] = STATUS[last.status] || [last.status, "muted"];
-      title.textContent = "上一轮结果";
-      statusEl.innerHTML = `<span class="badge ${cls}">${esc(label)}</span>`;
-      bar.className = "bar done" + (last.status === "cancelled" ? " cancelled" : last.status === "error" ? " error" : "");
-      fill.style.width = "100%";
-      meta.textContent = `${fmtTime(last.startedAt)} 开始 · 耗时 ${fmtDuration(last.durationMs)}` +
-        (last.error ? ` · ${last.error}` : "");
-    } else {
-      title.textContent = "运行进度";
-      statusEl.innerHTML = "";
-      bar.className = "bar";
-      fill.style.width = "0%";
-      meta.textContent = "尚未运行";
-    }
-    {
-      const key = last?.runId || "none";
-      if (logLoadedFor !== key && logLoadedFor !== "wait:" + key) {
-        logLoadedFor = "wait:" + key;
-        loadLogs(key);
-      }
-    }
+    const p = run.progress || {};
+    const refreshing = run.phase === "refresh";
+    const total = refreshing ? run.refreshTotal : run.totalProviders;
+    const done = refreshing ? run.refreshDone : p.providersDone;
+    const stage = refreshing ? "刷新目录" : run.mode === "target" ? "检测指定模型" : "检测模型";
+    title.textContent = `${stage} · ${fmtInt(done)} / ${fmtInt(total)} 个供应商`;
+    statusEl.textContent = run.cancelRequested ? "正在取消…" : run.ephemeral ? "手动补测中" : "自动体检中";
+    bar.hidden = !total;
+    fill.style.width = (total ? Math.min(100, Math.round(100 * done / total)) : 0) + "%";
+    meta.textContent = refreshing ? "" : `已结束的供应商：已测 ${fmtInt(p.modelsTested)} / 本轮 ${fmtInt(p.modelsTotal)} · 可用 ${fmtInt(p.modelsOk)} · 不可用 ${fmtInt(p.modelsFailed)} · 未判定 ${fmtInt(p.modelsUnknown)} · 跳过 ${fmtInt(p.modelsSkipped)} · 未测 ${fmtInt(p.modelsUntested)}`;
+    const entries = Object.entries(run.active || {});
+    chips.innerHTML = entries.slice(0, 14).map(([id, what]) => `<span class="chip"><span class="mono">${esc(id)}</span> ${esc(what)}</span>`).join("") +
+      (entries.length > 14 ? `<span class="chip">+${entries.length - 14}</span>` : "");
+    logBox.textContent = (run.logTail || []).join("\n");
+    logBox.hidden = !logBox.textContent;
+    logBox.scrollTop = logBox.scrollHeight;
   }
 
-  async function loadLogs(key) {
-    try {
-      const data = await request("log?limit=80");
-      const box = $("logBox");
-      const lines = data.lines || [];
-      if (lines.length) {
-        box.hidden = false;
-        box.textContent = lines.join("\n");
-        box.scrollTop = box.scrollHeight;
-      } else {
-        box.hidden = true;
-        box.textContent = "";
-      }
-      logLoadedFor = key;
-    } catch {
-      // 日志拿不到不影响主界面；下次轮询再试。
-      logLoadedFor = key;
-    }
-  }
-
-  function providersList() {
-    const run = currentRun();
-    if (run && run.providers) return Object.values(run.providers);
-    const last = currentLast();
-    return Array.isArray(last?.providers) ? last.providers : [];
-  }
-
-  function matchesFilter(summary) {
-    if (filter === "changed" && !summary.changed) return false;
-    if (filter === "match" && summary.matched !== true) return false;
-    if (filter === "ok" && !(summary.ok > 0)) return false;
-    if (filter === "issue") {
-      const bad = summary.failed > 0 || summary.unknown > 0 || summary.skipped > 0 ||
-        ["no_valid", "auth_failed", "rate_limited", "refresh_failed", "save_failed", "error", "partial"].includes(summary.status);
-      if (!bad) return false;
-    }
-    if (search) {
-      const q = search.trim().toLowerCase();
-      if (q && !((summary.id || "").toLowerCase().includes(q) || (summary.name || "").toLowerCase().includes(q))) return false;
-    }
-    return true;
-  }
-
-  function detailHtml(summary, runId) {
-    const key = runId + ":" + summary.id;
-    const entry = detailModels.get(key);
-    const headStats = `<b>${esc(summary.id)}</b> 逐模型结果 · 可用 ${summary.ok || 0} / 不可用 ${summary.failed || 0} / 未判定 ${summary.unknown || 0} / 跳过 ${summary.skipped || 0}`;
-    const errHtml = summary.error ? `<p class="detail-err">${esc(summary.error)}</p>` : "";
-    if (!entry || (entry.loading && !entry.models)) {
-      return `<div class="detail"><div class="detail-head">${headStats}</div>${errHtml}<div class="empty">正在读取逐模型结果…</div></div>`;
-    }
-    if (entry.error && !entry.models) {
-      return `<div class="detail"><div class="detail-head">${headStats}</div>${errHtml}<div class="empty">逐模型结果读取失败：${esc(entry.error)}</div></div>`;
-    }
-    const models = entry.models || [];
-    if (!models.length) {
-      return `<div class="detail"><div class="detail-head">${headStats}</div>${errHtml}<div class="empty">还没有模型级结果（等待执行或结果已过期）。</div></div>`;
-    }
-    const rows = models.map((m) => {
-      const [label, cls] = KIND[m.kind] || [m.kind || "–", "muted"];
-      const err = m.error ? `<span class="err-text">${esc(m.error)}</span>` : "";
-      const when = m.kind === "unknown" && /not asked|timeout|超时|unfinished/i.test(m.error || "") ? "" : "";
-      return `<tr>
-        <td class="mono" style="word-break:break-all">${esc(m.id)}</td>
-        <td><span class="badge ${cls}">${esc(label)}</span></td>
-        <td class="mono">${esc(m.protocol || "–")}</td>
-        <td class="num">${m.ms != null ? fmtDuration(m.ms) : "–"}</td>
-        <td class="num">${m.httpStatus ?? "–"}</td>
-        <td>${err || when || '<span style="color:var(--faint)">–</span>'}</td>
-      </tr>`;
-    }).join("");
-    return `<div class="detail">
-      <div class="detail-head">${headStats}${summary.phase !== "done" ? ' <span class="badge info">进行中</span>' : ""}</div>
-      ${errHtml}
-      <div style="overflow-x:auto"><table>
-        <thead><tr><th>模型</th><th>结果</th><th>协议</th><th>耗时</th><th>HTTP</th><th>说明</th></tr></thead>
-        <tbody>${rows}</tbody>
-      </table></div>
-    </div>`;
-  }
-
-  function renderResults() {
-    const run = currentRun();
-    const runId = run?.id || currentLast()?.runId || "";
-    const all = providersList();
-    const list = all.filter(matchesFilter);
-    const countEl = $("resultCount");
-    countEl.textContent = all.length ? `显示 ${fmtInt(list.length)} / ${fmtInt(all.length)} 个` : "";
-
-    const body = $("resultBody");
-    if (!all.length) {
-      body.innerHTML = '<tr><td colspan="9"><div class="empty">还没有运行记录。点「立即运行一次」开始体检。</div></td></tr>';
-      return;
-    }
-    if (!list.length) {
-      body.innerHTML = '<tr><td colspan="9"><div class="empty">没有符合筛选条件的供应商。</div></td></tr>';
-      return;
-    }
-
-    const rows = [];
-    for (const s of list) {
-      const isOpen = expandedId === s.id;
-      const st = effectiveStatus(s);
-      const ms = s.ms || (s.startedAt && s.finishedAt ? s.finishedAt - s.startedAt : null);
-      const picks = s.changed
-        ? `<span class="picks changed">${fmtInt((s.oldPicks || []).length)} → ${fmtInt((s.newPicks || []).length)}</span>`
-        : `<span class="num">${fmtInt((s.oldPicks || s.newPicks || []).length)}</span>`;
-      const cls = (v) => (v > 0 ? "num" : "num zero");
-      rows.push(`<tr data-id="${esc(s.id)}" tabindex="0" role="button" aria-expanded="${isOpen}" class="${isOpen ? "expanded" : ""}">
-        <td><div class="pname">${esc(s.name || s.id)}</div><div class="pid mono">${esc(s.id)}</div></td>
-        <td><span class="badge ${st[1]}">${esc(st[0])}</span></td>
-        <td data-label="可用" class="${cls(s.ok)} ${s.ok > 0 ? "ok" : "zero"}">${s.ok > 0 ? fmtInt(s.ok) : "–"}</td>
-        <td data-label="不可用" class="${cls(s.failed)} ${s.failed > 0 ? "fail" : "zero"}">${s.failed > 0 ? fmtInt(s.failed) : "–"}</td>
-        <td data-label="未判定" class="${cls(s.unknown)} ${s.unknown > 0 ? "unknown" : "zero"}">${s.unknown > 0 ? fmtInt(s.unknown) : "–"}</td>
-        <td data-label="跳过" class="${cls(s.skipped)} ${s.skipped > 0 ? "unknown" : "zero"}">${s.skipped > 0 ? fmtInt(s.skipped) : "–"}</td>
-        <td data-label="勾选">${picks}</td>
-        <td data-label="耗时" class="num">${ms != null ? fmtDuration(ms) : "–"}</td>
-        <td><span class="chev" aria-hidden="true">▶</span></td>
-      </tr>`);
-      if (isOpen) {
-        rows.push(`<tr class="detail-row"><td colspan="9">${detailHtml(s, runId)}</td></tr>`);
-      }
-    }
-    body.innerHTML = rows.join("");
-
-    if (expandedId && runId) {
-      const key = runId + ":" + expandedId;
-      const entry = detailModels.get(key);
-      const summary = all.find((x) => x.id === expandedId);
-      const needsLoad = !entry || (run && summary && summary.phase !== "done" && !entry.loading);
-      if (needsLoad) loadProviderDetails(expandedId, runId);
-    }
-  }
-
-  async function loadProviderDetails(id, runId) {
-    const key = runId + ":" + id;
-    const prev = detailModels.get(key);
-    if (prev && prev.loading) return;
-    detailModels.set(key, { ...(prev || {}), loading: true });
-    try {
-      const data = await request(`provider?id=${encodeURIComponent(id)}&runId=${encodeURIComponent(runId)}`);
-      detailModels.set(key, { models: data.models || [], loading: false, error: data.missing ? "结果文件已被清理" : "" });
-    } catch (error) {
-      detailModels.set(key, { ...(prev || {}), loading: false, error: error.message });
-    }
-    if (expandedId === id) renderResults();
-  }
-
-  function renderHistory() {
-    const history = payload?.state?.history || [];
-    $("historySummary").textContent = "历史记录" + (history.length ? `（${history.length}）` : "");
-    const el = $("historyList");
-    if (!history.length) {
-      el.innerHTML = '<div class="hrow"><span>还没有历史记录</span></div>';
-      return;
-    }
-    el.innerHTML = history.map((h) => {
-      const [label, cls] = STATUS[h.status] || [h.status, "muted"];
-      const c = h.counts || {};
-      return `<div class="hrow">
-        <span class="when">${esc(fmtTime(h.startedAt))}</span>
-        <span class="badge ${cls}">${esc(label)}</span>
-        <span>${h.trigger === "schedule" ? "定时" : "手动"}</span>
-        <span>可用 ${fmtInt(c.modelsOk)} · 不可用 ${fmtInt(c.modelsFailed)} · 未判定 ${fmtInt(c.modelsUnknown)}</span>
-        <span>${fmtInt(c.providersChanged)} 个选择有变化</span>${h.mode === "target" ? `<span>指定模型${(h.targetModels || []).length ? "（" + esc((h.targetModels || []).join(", ")) + "）" : ""} · 命中 ${fmtInt(c.providersMatched)} 个</span>` : ""}
-        <span>耗时 ${fmtDuration(h.durationMs)}</span>
-      </div>`;
-    }).join("");
-  }
 
   function apply() {
     if (!payload) return;
-    renderStats();
     renderControls();
     renderProgress();
-    renderResults();
-    renderHistory();
   }
 
   async function poll() {
@@ -953,12 +570,7 @@
         syncSettings(serverSettings, payload.scope);
       }
       apply();
-      if (wasRunning && !currentRun()) {
-        // 刚结束：拉一次最终日志与结果。
-        logLoadedFor = "";
-        picker.load();
-        renderProgress();
-      }
+      if (wasRunning && !currentRun()) picker.load();
     } catch (error) {
       online = false;
       applyLeader();
@@ -1017,10 +629,6 @@
       if (payload && res.settings) payload.state.settings = res.settings;
       if (payload && res.scope) payload.scope = res.scope;
       syncSettings(res.settings, res.scope);
-      if (res.settings?.mode === "target" && filter === "all") {
-        filter = "match";
-        for (const b of $("filterSeg").querySelectorAll("button")) b.classList.toggle("on", b.dataset.filter === "match");
-      }
       apply();
       toast("设置已保存");
     } catch (error) {
@@ -1038,8 +646,6 @@
     $("runBtn").disabled = true;
     try {
       await request("run", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-      expandedId = null;
-      logLoadedFor = "";
       toast("已开始运行");
       await poll();
     } catch (error) {
@@ -1063,7 +669,11 @@
   // ---- 事件绑定 ----
   $("runBtn").addEventListener("click", startRun);
   $("cancelBtn").addEventListener("click", cancelRun);
-  $("refreshBtn").addEventListener("click", () => { logLoadedFor = ""; picker.load(); poll(); });
+  $("refreshBtn").addEventListener("click", () => { picker.load(); poll(); });
+  $("viewHistory").addEventListener("click", () => {
+    if (parent === window) location.href = "./index.html#history";
+    else parent.postMessage({ type: "magpie-open-history" }, "*");
+  });
   $("saveBtn").addEventListener("click", saveSettings);
 
   $("reopenBtn").onclick = () => {
@@ -1079,37 +689,6 @@
     });
   }
 
-  $("filterSeg").addEventListener("click", (event) => {
-    const btn = event.target.closest("button[data-filter]");
-    if (!btn) return;
-    filter = btn.dataset.filter;
-    for (const b of $("filterSeg").querySelectorAll("button")) b.classList.toggle("on", b === btn);
-    renderResults();
-  });
-
-  $("search").addEventListener("input", (event) => {
-    search = event.target.value;
-    renderResults();
-  });
-
-  const toggleRow = (tr) => {
-    const id = tr.dataset.id;
-    if (!id) return;
-    expandedId = expandedId === id ? null : id;
-    renderResults();
-  };
-  $("resultBody").addEventListener("click", (event) => {
-    if (event.target.closest(".detail-row")) return;
-    const tr = event.target.closest("tr[data-id]");
-    if (tr) toggleRow(tr);
-  });
-  $("resultBody").addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" && event.key !== " ") return;
-    const tr = event.target.closest("tr[data-id]");
-    if (!tr) return;
-    event.preventDefault();
-    toggleRow(tr);
-  });
 
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) poll();

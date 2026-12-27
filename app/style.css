@@ -58,6 +58,8 @@
   --muted: #8b94a7;
   --accent: #5b8cff;
   --accent-2: #8b6bff;
+  --source-manual: #89b6ff;
+  --source-auto: #c4a1ff;
   --on-accent: #ffffff;
   --ok: #2fbf71;
   --bad: #f0564a;
@@ -78,6 +80,8 @@ html[data-theme="light"] {
   --fg: #182033;
   --muted: #64708a;
   --accent: #3567e8;
+  --source-manual: #205dbe;
+  --source-auto: #7331b5;
   --accent-2: #6b4ff0;
   --on-accent: #ffffff;
   --ok: #1e9e57;
@@ -1395,6 +1399,41 @@ td.actions .mini + .mini { margin-left: 6px; }
 .sumbadge.partial { color: var(--warn); }
 .sumbadge.bad { color: var(--bad); }
 .sumbadge.idle { color: var(--idle); }
+
+.record-source {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  color: var(--source-manual);
+  font-weight: 650;
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.record-source.auto { color: var(--source-auto); }
+.record-source svg { width: 16px; height: 16px; flex: none; stroke: currentColor; stroke-width: 2; fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.record-status { font-size: var(--fs-sm); color: var(--muted); margin-bottom: var(--sp-1); }
+span.sumbadge { text-decoration: none; cursor: inherit; white-space: nowrap; }
+#auto-detail { font-size: var(--fs-sm); overflow-wrap: anywhere; }
+#auto-detail > details, #auto-detail > p { padding: var(--sp-3) var(--sp-4); }
+#auto-detail > details + details { border-top: 1px solid var(--line); }
+#auto-detail summary { cursor: pointer; font-weight: 600; padding-block: var(--sp-1); }
+#auto-detail p { margin-block: var(--sp-2); color: var(--muted); }
+#auto-detail .auto-warning, .auto-model .kind-unknown, .auto-model .kind-auth { color: var(--warn); }
+.auto-model {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6em minmax(0, 1fr);
+  gap: var(--sp-2);
+  padding-block: var(--sp-2);
+  border-top: 1px solid var(--line);
+}
+.auto-model .kind-ok { color: var(--ok); }
+.auto-model .kind-fail { color: var(--bad); }
+.auto-model .auto-error { grid-column: 1 / -1; color: var(--muted); }
+@media (max-width: 560px) {
+  .auto-model { grid-template-columns: minmax(0, 1fr) auto; }
+  .auto-model span { grid-column: 1 / -1; }
+  .record-source { font-size: var(--fs-xs); }
+}
 
 /* ---- 记录详情 ---- */
 .detail-head {
