@@ -1812,6 +1812,30 @@ test("文档一致性（介绍精简）：description 与 summary 中文且短�
   assert.equal((changelog.match(/^## \[/gm) || []).length, 3, "CHANGELOG 应有 3 个版本段（0.1.2 / 0.1.1 / 0.1.0）");
 });
 
+test("移除供应商：只有明确确认后才备份并移除", async (t) => {
+  const dir = makeEmptyConfigDir(t);
+  const file = join(dir, "providers.json");
+  const original = JSON.stringify({ providers: [{ id: "plain", name: "Plain" }] });
+  writeFileSync(file, original);
+  const { url } = await startServiceFor(t, dir);
+  const remove = (confirmed) => fetch(url + "api/provider/remove", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id: "plain", confirmed }),
+  });
+  for (const value of [undefined, false, "true", 1]) {
+    const response = await remove(value);
+    assert.equal(response.status, 400);
+    assert.equal((await response.json()).error, "confirmation_required");
+    assert.equal(readFileSync(file, "utf8"), original);
+  }
+  const response = await remove(true);
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.mode, "removed");
+  assert.equal(readFileSync(result.backup, "utf8"), original);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).providers, []);
+});
+
 test("供应商禁用/启用：POST /api/provider/disable 修改 off 并备份，支持恢复启用与对象映射", async (t) => {
   const dir = makeEmptyConfigDir(t);
   const file = join(dir, "providers.json");
@@ -2181,9 +2205,9 @@ test("结果管理：筛选撤销隐藏选择与旧确认，操作仅限可见 I
     const results = [{ id: "alpha", status: "ok" }, { id: "beta", status: "network" }];
     const state = { running: false, mode: "selected", selected: ["alpha", "beta"], modelFilter: ["alpha/chat", "beta/chat"], results };
     const record = _internal.buildRecord(state, state.selected);
-    const { $, filters, requests, copies, data } = await openDashboard({
+    const { $, filters, requests, copies, data, dialog } = await openDashboard({
       state, record,
-      providers: results.map(({ id }) => ({ id, off, modelCount: 0 })),
+      providers: results.map(({ id }) => ({ id, name: id.toUpperCase(), off, modelCount: 0 })),
       respond(url, body, data) {
         if (url === "api/providers" && action === "hide" && data[url].providers.length === 1) {
           throw new Error("隐藏后刷新失败");
@@ -2202,13 +2226,25 @@ test("结果管理：筛选撤销隐藏选择与旧确认，操作仅限可见 I
     const posts = () => requests.filter((r) => r.body && r.path.startsWith("api/provider/"));
     $("result-select-all").click();
     button.click();
-    assert.match(button.textContent, /再点一次确认.+\(2\)/);
-    if (removing) $("run-search").input("beta");
-    else filters.bad.click();
+    const choose = (label) => descendants(dialog()).find((el) => el.text === label).click();
+    if (removing) {
+      assert.match(dialog().textContent, /ALPHA（alpha）.*BETA（beta）/);
+      $("run-search").input("beta");
+      choose("确认移除");
+      await flush();
+    } else {
+      assert.match(button.textContent, /再点一次确认.+\(2\)/);
+      filters.bad.click();
+    }
     assert.equal($("result-selected").textContent, "已选 1 / 当前 1 个");
     button.click();
     assert.deepEqual(posts(), [], "改变范围后必须重新确认");
-    assert.match(button.textContent, /再点一次确认.+\(1\)/);
+    if (removing) {
+      assert.doesNotMatch(dialog().textContent, /alpha/);
+      choose("取消");
+      await flush();
+      assert.deepEqual(posts(), []);
+    } else assert.match(button.textContent, /再点一次确认.+\(1\)/);
     $("result-copy-ids").click();
     assert.deepEqual(copies, ["beta"]);
     $("run-search").input("no-such-provider");
@@ -2218,11 +2254,13 @@ test("结果管理：筛选撤销隐藏选择与旧确认，操作仅限可见 I
     assert.equal($("result-copy-ids").disabled, true);
     $("result-select-all").click();
     $("run-search").input("beta");
-    button.click();
+    if (action === "hide") descendants($("tbody")).find((el) => el.text === "移除供应商").click();
+    else button.click();
     assert.deepEqual(posts(), []);
-    button.click();
+    if (removing) choose("确认移除");
+    else button.click();
     await flush();
-    assert.deepEqual(posts(), [{ path, body: removing ? { id: "beta" } : { id: "beta", off: !off } }]);
+    assert.deepEqual(posts(), [{ path, body: removing ? { id: "beta", confirmed: true } : { id: "beta", off: !off } }]);
     assert.equal($("c-total").textContent, "2");
     if (!removing) {
       assert.ok($("tbody").textContent.includes(off ? "禁用供应商" : "启用供应商"));

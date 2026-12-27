@@ -85,7 +85,7 @@
 ### 结果与记录
 
 - **按供应商分组汇总**：单模型供应商直接显示模型名与协议徽标；多模型供应商显示 `N 个模型 · M 可用`，全部可用为「可用」，部分可用为「部分可用」，全部不可用取第一个模型的状态。
-- **批量管理**：在「本次结果」中点「全选当前」或逐行勾选，可复制 ID、启用、禁用或移除供应商。批量更改需要再次点击确认。筛选或搜索会取消隐藏行的选择和之前的确认。
+- **批量管理**：在「本次结果」中点「全选当前」或逐行勾选，可复制 ID、启用、禁用或移除供应商。批量启停需再次点击确认；单家和批量移除均先列出供应商名称与 ID，确认后才执行。筛选或搜索会取消隐藏行的选择和之前的确认。
 - **逐层展开**：供应商行 → 模型子行（模型名 + 协议徽标 | 状态 | 延迟 | 详情）→ 该模型的逐次尝试面板（序号、协议、HTTP 状态码、状态胶囊、延迟、详情）。
 - **五张可点击的汇总卡片**：供应商 / 可用 / 部分可用 / 异常 / 停用 · 无模型——**汇总卡片即状态筛选器**，点「异常」只看异常的那几行，再点一次或点「供应商」回到全部；卡片上的数字始终是全量统计。
 - **模糊搜索**：按供应商名称、provider id 与模型名查找，空格分隔多关键词（每个都要命中），大小写不敏感，子串命中优先、否则退化为子序列匹配（`dsv4` 能搜到 `deepseek-v4.1-flash`），命中字符直接高亮；搜索与状态筛选叠加生效。
@@ -339,7 +339,7 @@ magpie plugin options github:napstablook666/magpie-provider-health '{"port":3498
 - 手动检测记录写在 magpie 配置目录下的 `provider-health-history.json`（最多 50 条），只包含检测粒度、单模型超时、指定模型的键、模型来源范围、供应商 id / 名称、状态、测试模型与模型明细（模型名 / 状态 / 命中的协议 / 延迟 / 报错摘要）、逐次尝试轨迹（协议 / 状态 / HTTP 码 / 延迟 / 报错摘要），**不含 API Key，也不含请求 / 响应正文**；文件只留在本机，可在页面里删除单条、勾选批量删除或一键清空。`provider-health-ledger.jsonl` 仅追加探测尝试与运行汇总（含状态、协议、耗时、首字延迟、错误摘要），同样不含密钥与正文。
 - 检测设置保存在同目录的 `provider-health-settings.json`，只包含供应商 id、已选模型键（`provider/model`）、模型来源范围、检测粒度与单模型超时，**不含任何密钥**；文件只留在本机。
 - 检测进行中会额外写一份 `provider-health-current.json`（同目录，内容与历史记录同类的摘要信息，同样不含密钥与正文），用于宿主重启后把这次检测收尾成「已中断」记录；检测正常结束时会立即删除它，恢复成功或快照损坏时也会被删除，不会长期驻留。
-- 页面不使用 `alert` / `confirm` / `prompt`（沙箱 iframe 会拦截），删除类操作一律用「再点一次确认」；所有数据都通过 `textContent` 渲染，不拼接 HTML。
+- 页面不使用 `alert` / `confirm` / `prompt`（沙箱 iframe 会拦截），供应商移除使用页内确认框，手动记录删除需要再点一次确认。供应商名称和 ID 通过 `textContent` 渲染。
 - 插件不收集遥测数据。检测通过网关或 CLI 向所选供应商发起真实请求，可能消耗额度。分享报错前请检查并遮盖敏感内容。
 
 ## 本地接口
@@ -358,7 +358,7 @@ magpie plugin options github:napstablook666/magpie-provider-health '{"port":3498
 | `GET` | `/api/provider/fallback` | 指定 `?runId=…` 读取该次补测的进度、汇总和模型明细；不指定则列出进行中与已完成的补测 |
 | `POST` | `/api/auto/cancel` | `{ runId }` 仅取消对应补测；空请求或 `{}` 只取消普通自动体检。无效 ID 不会取消其他任务。断线后按原 `runId` 重读进度 |
 | `POST` | `/api/provider/disable` | `{ id, off }`：`true` 停用（默认），`false` 启用 |
-| `POST` | `/api/provider/remove` | `{ id }`：移除普通供应商，插件和账号类供应商只隐藏 |
+| `POST` | `/api/provider/remove` | `{ id, confirmed: true }`（缺少明确确认返回 400）：移除普通供应商，插件和账号类供应商只隐藏 |
 | `POST` | `/api/models/remove` | `{ confirmed: true, items: [{ providerId, modelId }] }`：仅移除指定供应商的对应勾选，保留候选目录；返回 `removed` 和 `skipped` |
 | `GET` | `/api/history` | `{ items: [...] }`，含 `source`（`manual` 或 `auto`），新记录在前；加 `?keys=1` 只返回 `{ keys: [...] }` |
 | `GET` | `/api/history/:id` | `{ record: {...} }`，手动含 `results`，自动（`auto:<runId>`）含 `counts`、`coverage`、`providers`；不存在返回 `404` |
@@ -588,7 +588,7 @@ magpie-provider-health/
 
 ### 测试覆盖
 
-共 8 个测试文件、201 个用例，全部通过 `node --test` 运行：
+共 8 个测试文件、202 个用例，全部通过 `node --test` 运行：
 
 - **单元测试**（`test/plugin.test.mjs`）：HTTP 状态码与报错文案到各状态的映射；模型选型优先级。
 - **端到端测试**（`test/plugin.test.mjs`）：本地模拟网关，覆盖全部状态分类与结果顺序。

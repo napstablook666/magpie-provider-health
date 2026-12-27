@@ -2067,15 +2067,11 @@
     return "未判定";
   }
 
-  async function onFallbackRemoveClick(providerId, btn) {
-    const key = "fbrm:" + providerId;
-    if (!isArmed(key)) {
-      armConfirm(key, btn, { armedLabel: "再点一次确认移除" });
-      return;
-    }
-    disarmConfirm();
+  async function onFallbackRemoveClick(providerId) {
     const fb = fallbackJobs.get(providerId);
-    if (fb) fb.removing = true;
+    if (!fb || fb.removing || !await confirmProviderRemoval([providerId])) return;
+    if (fb !== fallbackJobs.get(providerId) || fb.running || fb.removed || fb.removing) return;
+    fb.removing = true;
     renderFallbackPanel();
     refreshRunView();
     const { failed } = await removeProviders([providerId]);
@@ -2458,7 +2454,7 @@
     for (const id of runSelected) {
       if (!visibleIds.has(id)) runSelected.delete(id);
     }
-    if (isArmed("runbulk") || isArmed("runbulkoff")) disarmConfirm();
+    if (isArmed("runbulkoff")) disarmConfirm();
     const visible = !running && ids.length > 0;
     resultBar.hidden = !visible;
     if (!visible) return;
@@ -2544,6 +2540,23 @@
     }
   }
 
+  async function confirmProviderRemoval(ids) {
+    disarmConfirm();
+    const { dialog, content, result } = providerDialog(`移除 ${ids.length} 家供应商`,
+      "普通供应商将从配置中移除，插件和账号供应商只会隐藏。操作前会备份配置，检测记录不变。", "确认移除", true);
+    content.className = "provider-options";
+    const names = new Map(providers.map(({ id, name }) => [id, name]));
+    for (const id of ids) {
+      const row = document.createElement("div");
+      const name = names.get(id);
+      row.textContent = name && name !== id ? `${name}（${id}）` : id;
+      content.appendChild(row);
+    }
+    dialog.showModal();
+    if (!await result) return false;
+    return !bulkAction && !starting && !isRunning() && ids.every((id) => knownIds.has(id));
+  }
+
   async function removeProviders(ids) {
     const unique = [...new Set((Array.isArray(ids) ? ids : []).map((x) => String(x || "").trim()).filter(Boolean))];
     const removed = [];
@@ -2553,7 +2566,7 @@
         const res = await apiFetch("api/provider/remove", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ id }),
+          body: JSON.stringify({ id, confirmed: true }),
         });
         const body = await res.json().catch(() => ({}));
         if (!res.ok) {
@@ -2600,12 +2613,8 @@
   }
 
   async function onResultRemoveClick(providerId, btn) {
-    const key = "runrm:" + providerId;
-    if (!isArmed(key)) {
-      armConfirm(key, btn, { armedLabel: "再点一次确认移除" });
-      return;
-    }
-    disarmConfirm();
+    if (!await confirmProviderRemoval([providerId])) return;
+    if (!lastRunShown.some((row) => row.id === providerId)) return;
     btn.disabled = true;
     btn.textContent = "移除中…";
     const out = await removeProviders([providerId]);
@@ -2670,7 +2679,7 @@
           if (canManage) return wrap;
           wrap.appendChild(providerToggleButton(r.id, providerIsOff(r.id)));
           if (fb.removing) addBtn("移除中…", "mini danger", null, true);
-          else addBtn("移除供应商", "mini danger", (e) => onFallbackRemoveClick(r.id, e.currentTarget));
+          else addBtn("移除供应商", "mini danger", () => onFallbackRemoveClick(r.id));
           return wrap;
         } else if (Number(summary.unknown) > 0) {
           const note = document.createElement("span");
@@ -2795,7 +2804,7 @@
           rm.className = "mini danger";
           rm.textContent = "移除供应商";
           if (fb.removing) rm.disabled = true;
-          else rm.addEventListener("click", (e) => onFallbackRemoveClick(fb.providerId, e.currentTarget));
+          else rm.addEventListener("click", () => onFallbackRemoveClick(fb.providerId));
           actions.appendChild(rm);
         }
         const redo = document.createElement("button");
@@ -4158,9 +4167,11 @@
     if (!ids.length || bulkAction || starting || isRunning()) return;
     const targetOff = !ids.every((id) => providerIsOff(id));
     const action = remove ? "移除" : targetOff ? "禁用" : "启用";
-    const key = remove ? "runbulk" : "runbulkoff";
-    if (!isArmed(key)) {
-      armConfirm(key, remove ? resultBulkRemove : resultBulkDisable, {
+    if (remove) {
+      if (!await confirmProviderRemoval(ids)) return;
+      if (runSelected.size !== ids.length || !ids.every((id) => runSelected.has(id))) return;
+    } else if (!isArmed("runbulkoff")) {
+      armConfirm("runbulkoff", resultBulkDisable, {
         armedLabel: "再点一次确认" + action + " (" + ids.length + ")",
       });
       return;

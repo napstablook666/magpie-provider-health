@@ -85,7 +85,7 @@ This repository is an enhanced fork of [Qiqi-Cici/magpie-provider-health](https:
 ### Results and records
 
 - **Grouped per provider**: a single-model provider shows the model name and its protocol badge; a multi-model provider shows `N 个模型 · M 可用`, rolls up to Usable, Partial, or the first model's status when everything fails.
-- **Bulk management**: select individual rows or all current results to copy IDs, enable, disable or remove providers. Bulk changes require a second click. A new search or filter clears the pending confirmation and deselects hidden rows.
+- **Bulk management**: select individual rows or all current results to copy IDs, enable, disable or remove providers. Bulk enable/disable requires a second click. Single and bulk removals list names and IDs for confirmation. A new search or filter clears the pending confirmation and deselects hidden rows.
 - **Expandable layers**: provider row → model sub-row (model name + protocol badge | status | latency | detail) → that model's attempt panel (index, protocol, HTTP status code, status pill, latency, detail).
 - **Clickable summary cards**: the five cards at the top (providers / usable / partial / failing / disabled · no models) double as a status filter — press "Failing" to show only failing rows, press it again (or press "Providers") to go back to all. The numbers always count the whole run.
 - **Fuzzy search**: matches the provider name, the provider id and model names; space-separated keywords are AND-ed, matching is case-insensitive, a substring hit wins and otherwise a subsequence match is used (`dsv4` finds `deepseek-v4.1-flash`), and matched characters are highlighted. Search stacks with the status filter.
@@ -338,7 +338,7 @@ Restart the plugin host (or toggle the plugin off and on in magpie) for a new po
 - Manual check records are written to `provider-health-history.json` in magpie's config directory (at most 50 records). They store only the granularity, the per-model timeout, the hand-picked model keys, the model scope, provider id / name, status, tested model and model details (model name / status / protocol that answered / latency / error summary), and the per-attempt trace (protocol / status / HTTP code / latency / error summary) — **no API keys and no request or response bodies**. The file stays on this machine and can be pruned per record, in bulk, or cleared from the page.
 - Check settings live in `provider-health-settings.json` next to the history file and only hold provider ids, hand-picked model keys (`provider/model`), the model scope, the granularity and the per-model timeout — **no API keys**; the file stays on this machine.
 - While a check is running an extra `provider-health-current.json` snapshot is written next to it (same kind of summary data, no keys and no bodies) so a host restart can finish the run off as an `interrupted` record; it is deleted as soon as the run finishes normally, and also deleted after a successful recovery or when the snapshot is corrupt, so it never lingers.
-- The page never uses `alert` / `confirm` / `prompt` (sandboxed iframes block them) — every delete needs a second click instead — and renders all data through `textContent` without string-concatenated HTML.
+- The page never uses `alert` / `confirm` / `prompt` (sandboxed iframes block them). Provider removals use an in-page dialog with names and IDs rendered via `textContent`. Deleting manual records requires a second click.
 - The plugin collects no telemetry. Probes send real requests to selected providers through the gateway or CLI and can consume quota. Review error messages for sensitive details before sharing them.
 
 ## Local API
@@ -357,7 +357,7 @@ Restart the plugin host (or toggle the plugin off and on in magpie) for a new po
 | `GET` | `/api/provider/fallback` | Use `?runId=…` for progress, summary and model details, or omit it to list active and completed rechecks. |
 | `POST` | `/api/auto/cancel` | `{ runId }` cancels only that recheck. An empty body or `{}` cancels only the regular automatic run. Invalid IDs do not affect other jobs. After disconnecting, read progress with the same `runId`. |
 | `POST` | `/api/provider/disable` | `{ id, off }`: `true` disables the provider (default); `false` enables it. |
-| `POST` | `/api/provider/remove` | `{ id }`: remove an ordinary provider or hide a plugin or account provider. |
+| `POST` | `/api/provider/remove` | `{ id, confirmed: true }` (400 without explicit confirmation): remove an ordinary provider or hide a plugin or account provider. |
 | `POST` | `/api/models/remove` | `{ confirmed: true, items: [{ providerId, modelId }] }`: remove only the specified picks, keeping the candidate catalog. Returns `removed` and `skipped`. |
 | `GET` | `/api/history` | `{ items: [...] }`, newest first, with `source` (`manual` or `auto`); `?keys=1` returns only `{ keys: [...] }` |
 | `GET` | `/api/history/:id` | `{ record: {...} }` with manual `results` or automatic (`auto:<runId>`) `counts`, `coverage` and `providers`; `404` when missing |
@@ -589,7 +589,7 @@ magpie-provider-health/
 
 ### Test coverage
 
-Eight test files, 201 cases, all run with `node --test`:
+Eight test files, 202 cases, all run with `node --test`:
 
 - **Unit tests** (`test/plugin.test.mjs`) — mapping HTTP status codes and error messages to statuses; model selection priority.
 - **End-to-end** (`test/plugin.test.mjs`) — local mock gateway covering every status and result ordering.
