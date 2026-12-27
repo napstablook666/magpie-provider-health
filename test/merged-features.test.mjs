@@ -5,15 +5,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os, { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { _internal } from "../lib/server.mjs";
-import { isExcludedProvider, modelCatalog, modelMatchesPattern, targetCandidates } from "../lib/auto-magpie.mjs";
+import { isExcludedProvider, modelCatalog, modelMatchesPattern, modelsCacheDir, targetCandidates } from "../lib/auto-magpie.mjs";
 import { Runner } from "../lib/auto-runner.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
+const TargetSelection = new Function(`${readFileSync(join(ROOT, "app/target-picker.js"), "utf8")}\nreturn TargetSelection;`)();
 
 function checkScript(source, label) {
   const dir = mkdtempSync(join(tmpdir(), "provider-health-check-"));
@@ -30,7 +32,7 @@ function checkScript(source, label) {
 }
 
 test("本地合并功能：所有脚本与内联脚本通过 node --check，页面引用的本地资源存在", () => {
-  const scripts = ["index.mjs", "app/app.js", "app/api-url.cjs"];
+  const scripts = ["index.mjs", "app/app.js", "app/api-url.cjs", "app/target-picker.js"];
   for (const name of readdirSync(join(ROOT, "lib"))) {
     if (name.endsWith(".mjs")) scripts.push(join("lib", name));
   }
@@ -62,7 +64,7 @@ test("本地合并功能：所有脚本与内联脚本通过 node --check，页�
   }
 
   const serverSource = readFileSync(join(ROOT, "lib/server.mjs"), "utf8");
-  for (const stat of ["/auto.html", "/auto-icon.svg", "/app.js", "/api-url.cjs", "/style.css"]) {
+  for (const stat of ["/auto.html", "/auto-icon.svg", "/app.js", "/api-url.cjs", "/target-picker.js", "/style.css"]) {
     assert.ok(serverSource.includes(`"${stat}"`), `静态资源白名单缺少 ${stat}`);
   }
 });
@@ -471,5 +473,226 @@ test("补测全部模型：可用时只更新该供应商勾选，无可用时�
     assert.throws(() => runner.startFallback("missing"), /不存在/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const flash = "deepseek-v4.1-flash";
+const mixed = "DeepSeek-V4.1-Flash";
+const sample = [
+  { id: "cloud", name: "云舟", models: [flash, `${flash}-500K`, "deepseek-v4.2-flash"] },
+  { id: "north", name: "北辰", models: [mixed, `${mixed}-1017`, "deepseek-v4.1-pro"] },
+  { id: "orbit", name: "星河", models: [flash, `${flash}-fast`, `${flash}:free`, "deepseek-v4.10-flash"] },
+];
+const pair = (providerId, modelId) => ({ providerId, modelId });
+const five = [pair("cloud", flash), pair("cloud", `${flash}-500K`), pair("north", mixed), pair("north", `${mixed}-1017`), pair("orbit", flash)];
+
+test("跨供应商选模：搜索归组不勾选，批选、排除和窄筛选保留原始 ID", () => {
+  const draft = new TargetSelection();
+  const search = (query) => draft.view(sample, { query, providers: [] });
+  for (const query of ["deepseek-4.1-flash", "DEEPSEEK_V4_1_FLASH", "deepseek 4.1 flash"]) {
+    const result = search(query);
+    assert.equal(result.groups.length, 1);
+    assert.equal(result.visible.length, 7);
+    assert.equal(draft.pairs().length, 0);
+  }
+  assert.equal(search("deepseek").groups.length, 4);
+  draft.set(search("deepseek-4.1-flash").groups[0].rows, true);
+  draft.set(search("-fast").visible, false);
+  draft.set(search(":free").visible, false);
+  assert.deepEqual(search("不存在").visible, []);
+  assert.deepEqual(draft.pairs(), five);
+  draft.set(search(":free").visible, true);
+  assert.deepEqual(draft.pairs(), [...five, pair("orbit", `${flash}:free`)]);
+  draft.set([pair("orbit", flash)], false);
+  assert.deepEqual(draft.pairs()[0], pair("cloud", flash));
+});
+
+function isolatedAuto(t, providers) {
+  const dir = mkdtempSync(join(tmpdir(), "health-target-"));
+  const oldCache = process.env.XDG_CACHE_HOME;
+  process.env.XDG_CACHE_HOME = dir;
+  t.after(() => {
+    if (oldCache === undefined) delete process.env.XDG_CACHE_HOME;
+    else process.env.XDG_CACHE_HOME = oldCache;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  mkdirSync(modelsCacheDir(), { recursive: true });
+  const save = (name, data) => writeFileSync(join(dir, name), JSON.stringify(data));
+  const live = (id, models) => writeFileSync(join(modelsCacheDir(), `${id}.json`), JSON.stringify({ models }));
+  save("providers.json", { providers });
+  function open() {
+    const runner = new Runner({ configDir: dir, options: { auto: false }, log: () => {}, nominalPort: null });
+    runner.load({ dry: true });
+    runner._cli = async () => { throw new Error("禁止调用真实 CLI"); };
+    return runner;
+  }
+  return { dir, open, save, live };
+}
+
+test("固定清单：同名供应商超过八家、插件和停用筛选不串项，斜杠 ID 精确派发", async (t) => {
+  const id = `org/${mixed}`;
+  const providers = Array.from({ length: 11 }, (_, i) => ({ id: `p${i}`, name: "同名", off: i === 10 }));
+  const { open, save } = isolatedAuto(t, [...providers, { id: "api-checkin" }]);
+  save("providers.json", Object.fromEntries([...providers, { id: "api-checkin" }].map(({ id, off }) => [id, { off }])));
+  save("plugin-providers.json", Object.fromEntries(providers.map((p) => [p.id, { name: p.name, models: [{ ID: id }, id.toLowerCase()] }])));
+  const runner = open();
+  const catalog = runner.getTargetCatalog();
+  assert.equal(catalog.length, 11);
+  assert.ok(catalog.every((p) => p.name === "同名"));
+  const draft = new TargetSelection();
+  assert.equal(draft.view(catalog, { query: "org", providers: [] }).visible.length, 20);
+  const rows = draft.view(catalog, { query: "org", providers: ["p10"], includeOff: true }).visible;
+  draft.set([rows[0]], true);
+  runner.updateSettings({ mode: "target", targetPairs: draft.pairs(), targetAddPicks: false });
+  assert.equal(runner.getScope().models, 0);
+  runner.updateSettings({ includeOff: true, providers: ["p10"] });
+  const calls = [];
+  runner._cli = async (args) => {
+    calls.push(args);
+    return { code: 0, stdout: `  ✓ chat       100 ms · ${id}`, stderr: "" };
+  };
+  runner.startRun();
+  await runner.runPromise;
+  assert.deepEqual(calls, [["provider", "test", "p10", id]]);
+});
+
+test("指定模型运行按钮：按已保存目标放行零命中刷新，空清单或未保存时禁用", () => {
+  const html = readFileSync(join(ROOT, "app/auto.html"), "utf8");
+  const controls = html.match(/function renderControls\(\) \{[\s\S]*?\n  \}/)[0];
+  const render = new Function("$", "payload", "dirty", `
+    const saving = false, leader = () => true, currentRun = () => null, currentLast = () => null;
+    const applyLeader = () => {}, renderScope = () => {}, picker = { pairs: () => [{}] };
+    ${controls}
+    renderControls();
+  `);
+  const fields = { mode: { value: "target" } };
+  const scope = { mode: "target", providers: 1, matchedProviders: 0, targetPairCount: 1 };
+  const draw = (dirty = false) => render((id) => fields[id] ??= {}, { scope }, dirty);
+  draw();
+  assert.equal(fields.runBtn.disabled, false);
+  assert.match(fields.runNote.textContent, /先刷新目录/);
+  draw(true);
+  assert.equal(fields.runBtn.disabled, true);
+  scope.targetPairCount = 0;
+  draw();
+  assert.equal(fields.runBtn.disabled, true);
+  scope.targetPairCount = null;
+  scope.targetModels = ["legacy*"];
+  draw();
+  assert.equal(fields.runBtn.disabled, false);
+});
+
+test("保存、重开、刷新再派发：本机网关只收到仍在目录中的精确配对，立即和定时一致", async (t) => {
+  const providers = sample.map(({ id, name }) => ({ id, name, key: "mock", chat: "https://mock.invalid/v1", models: [flash, "old"] }));
+  const { open, live, save } = isolatedAuto(t, providers);
+  const received = [];
+  const gateway = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const { model } = JSON.parse(body);
+    received.push(pair(decodeURIComponent(req.url.split("/")[4]), model));
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end('data: {"choices":[{"delta":{"content":"ok"}}]}\n\n');
+  });
+  await new Promise((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+  t.after(() => { gateway.close(); gateway.closeAllConnections(); });
+  save("gateway.json", { addr: `127.0.0.1:${gateway.address().port}` });
+  for (const p of sample) live(p.id, p.models);
+  const initial = open();
+  initial.updateSettings({ mode: "target", targetPairs: [...five, five[0]], targetAddPicks: false });
+  const runner = open();
+  assert.deepEqual(runner.getState().settings.targetPairs, five);
+  assert.equal(runner.getScope().models, 5);
+  let remove = false;
+  const commands = [];
+  runner._cli = async ([, cmd, id]) => {
+    commands.push([cmd, id]);
+    if (id === "cloud") live(id, sample[0].models);
+    if (id === "north") live(id, [...sample[1].models, `${mixed}-turbo`, flash]);
+    if (id === "orbit" && remove) live(id, [mixed, `${flash}-fast`]);
+    return { code: 0, stdout: "", stderr: "" };
+  };
+  async function run(trigger, expected) {
+    runner.startRun(trigger);
+    await runner.runPromise;
+    const sorted = (pairs) => pairs.map((entry) => JSON.stringify(entry)).sort();
+    assert.deepEqual(sorted(received.splice(0)), sorted(expected));
+    assert.equal(runner.getState().last.counts.modelsOk, expected.length);
+    assert.ok(commands.every(([cmd]) => cmd === "refresh"));
+  }
+  await run("manual", five);
+  remove = true;
+  await run("schedule", five.slice(0, 4));
+  assert.deepEqual(runner.getState().last.providers.find((p) => p.id === "orbit").unmatchedModels, [flash]);
+  assert.deepEqual(open().getState().settings.targetPairs, five);
+  live("orbit", [flash]);
+  runner.updateSettings({ targetPairs: [five[0]] });
+  live("cloud", [`${flash}-turbo`]);
+  const scope = runner.getScope();
+  assert.equal(scope.providers, 1);
+  assert.equal(scope.matchedProviders, 0);
+  assert.equal(scope.targetPairCount, 1);
+  commands.length = 0;
+  await run("manual", [five[0]]);
+  assert.deepEqual(commands, [["refresh", "cloud"]]);
+});
+
+test("旧全量、精确和通配设置保持原义，显式转换后不并集；写入失败仍用上次保存值", (t) => {
+  const { dir, open, save, live } = isolatedAuto(t, [{ id: "p", models: [flash] }]);
+  live("p", [flash, mixed, `${flash}-fast`, "other"]);
+  for (const [mode, rule, count] of [["all", flash, 4], ["target", flash, 2], ["target", `${flash}*`, 3]]) {
+    const original = { settings: { mode, auto: false, targetModels: [rule] } };
+    save("provider-auto-state.json", original);
+    const loaded = open();
+    assert.equal(loaded.getScope().models, count);
+    assert.deepEqual(JSON.parse(readFileSync(loaded.stateFile, "utf8")), original);
+  }
+  const runner = open();
+  const saved = runner.updateSettings({ targetPairs: [pair("p", mixed)] });
+  assert.deepEqual(saved.targetModels, []);
+  assert.deepEqual(open().buildPlan()[0].candidates, [mixed]);
+  runner.stateFile = join(dir, "missing", "state.json");
+  assert.throws(() => runner.updateSettings({ targetPairs: [] }));
+  assert.deepEqual(runner.getState().settings, saved);
+  assert.deepEqual(open().getState().settings, saved);
+  const empty = open();
+  empty.updateSettings({ targetPairs: [], targetModels: ["*"] });
+  assert.equal(empty.getScope().models, 0);
+  assert.throws(() => empty.startRun(), /至少一项/);
+});
+
+test("固定清单：未命中、刷新失败、取消、限流、超时和失败均保留 picks，通过只追加", async (t) => {
+  const providers = [{ id: "p", models: ["old"], pickedFrom: [flash] }];
+  const { open, save, live } = isolatedAuto(t, providers);
+  const runner = open();
+  runner.updateSettings({ mode: "target", targetPairs: [pair("p", flash)] });
+  for (const scenario of ["missing", "refresh", "cancel", "429", "timeout", "400", "ok"]) {
+    live("p", [flash]);
+    const calls = [];
+    runner._cli = async ([, cmd, , ...args]) => {
+      calls.push(cmd);
+      const result = { code: 0, stdout: "", stderr: "" };
+      if (cmd === "refresh") {
+        if (scenario === "missing") live("p", []);
+        if (scenario === "refresh") result.code = 1;
+      } else if (cmd === "test") {
+        if (scenario === "cancel") { runner.cancelRun(); result.aborted = true; }
+        else if (scenario === "timeout") result.timedOut = true;
+        else if (scenario === "ok") result.stdout = `  ✓ chat       100 ms · ${flash}`;
+        else result.stdout = `  ✗ chat       ${flash} · ${scenario} · ${scenario === "429" ? "rate limit" : "model not found"}`;
+      } else if (cmd === "set") {
+        assert.deepEqual(args, [`models=old,${flash}`]);
+        providers[0].models = args[0].slice(7).split(",");
+        save("providers.json", { providers });
+      }
+      return result;
+    };
+    runner.startRun();
+    await runner.runPromise;
+    assert.equal(calls.includes("test"), !["missing", "refresh"].includes(scenario), scenario);
+    assert.equal(calls.includes("set"), scenario === "ok", scenario);
+    assert.deepEqual(providers[0].models, scenario === "ok" ? ["old", flash] : ["old"], scenario);
+    const summary = runner.getState().last.providers[0];
+    assert.equal(summary.ok + summary.failed + summary.unknown + summary.skipped + summary.untested, summary.modelsTotal);
   }
 });

@@ -37,9 +37,9 @@ This repository is an enhanced fork of [Qiqi-Cici/magpie-provider-health](https:
 
 - **Auto health tab**: refreshes every provider's model catalogue, checks all or specified models, and automatically ticks the working ones, with scheduling, cancellation, progress and per-model details. The separate `magpie-provider-auto` plugin is no longer needed.
 - **Tiny streaming probe**: manual and automatic checks share the same streaming probe ("1+1=? 只回答数字，然后说：叮咚鸡", `max_tokens: 64`, 8-second first-output timeout) for Chat / Responses / Anthropic / Gemini; subscription and plugin accounts fall back to `magpie provider test`.
-- **Target-model mode**: enter model IDs or `*` wildcards to filter providers that list them and check only those models; successful models are appended to picks without removing existing selections.
 - **Saving picks**: full runs select passing models by default, with an option to retain previous picks that were skipped or inconclusive. A single-provider recheck selects only passing models without changing your auto settings. A cancelled run, failed refresh or lack of passing models leaves picks intact. The plugin allows up to 180 seconds for `magpie provider set <id> models=…` and verifies the saved list.
-- **Model-name autocomplete**: both model inputs suggest matches for any fragment (for example `6.1` → `gpt-6.1-sol`) with keyboard navigation and provider hints.
+- **Automatic checks · Target models**: search `deepseek-4.1-flash` across case, version `v` and separator differences, including `-500K`, `-1017`, `-fast` and `:free` variants. Search selects nothing. Select a group or all filtered matches, then exclude individual rows. Save exact provider ID and model ID pairs. Immediate and scheduled runs check only pairs still present after refresh, never new variants. Passing models are appended to picks by default.
+- **Legacy rules and manual autocomplete**: existing `targetModels` keep their case-insensitive exact or explicit `*` wildcard behavior until you confirm saving a fixed list. Manual checks retain fragment completion (e.g. `6.1` → `gpt-6.1-sol`), keyboard navigation and provider hints.
 - **Inline run button**: the manual tab adds “立即检测 · N 个模型” next to the selected-model hint.
 - **API check-in excluded**: the sign-in-only `api-checkin` provider is excluded from manual checks, autocomplete and automatic checks.
 ## Screenshots
@@ -582,7 +582,7 @@ magpie-provider-health/
 
 ### Test coverage
 
-Eight test files, 186 cases, all run with `node --test` (plus one real-browser smoke pass over rendering and interaction):
+Eight test files, 192 cases, all run with `node --test`:
 
 - **Unit tests** (`test/plugin.test.mjs`) — mapping HTTP status codes and error messages to statuses; model selection priority.
 - **End-to-end** (`test/plugin.test.mjs`) — local mock gateway covering every status and result ordering.
