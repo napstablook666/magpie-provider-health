@@ -36,7 +36,7 @@
 
 - **自动体检标签页**：刷新全部供应商模型目录 → 全量或指定模型检测 → 自动勾选可用模型；支持定时调度、取消运行、进度与逐模型明细。旧独立插件 `magpie-provider-auto` 已无需安装。
 - **流式小任务探测**：手动与自动体检都使用同一套流式探测（“1+1=? 只回答数字，然后说：叮咚鸡”，`max_tokens: 64`、首输出 8 秒超时），支持 Chat / Responses / Anthropic / Gemini；订阅与插件型账号自动回退到 `magpie provider test`。
-- **保存勾选**：全量自动体检默认只勾选本轮通过的模型，也可以保留旧勾选中未判定或跳过的模型。「检测全部模型」补测只选通过项，不改自动体检设置。无模型通过、取消或目录刷新失败时保留原勾选。保存使用 `magpie provider set <id> models=…`，最多等待 180 秒并读回核验。
+- **保存勾选**：全量自动体检默认只勾选本轮通过的模型，也可以保留旧勾选中未判定或跳过的模型。「检测全部模型」补测只选通过项，不改自动体检设置。全量替换用 `magpie provider set <id> models=…`；指定模式和「选择模型检测」用 `magpie provider models <id> +模型ID`，按当前勾选只追加通过的新项。每次写入最多等待 180 秒并读回核验。无通过项、刷新失败或保存前停止时不写入，已写入的批次不会因取消而回滚。
 - **自动体检 · 指定模型**：搜索 `deepseek-4.1-flash` 可找到不同大小写、版本 `v` 和分隔符的写法以及 `-500K`、`-1017`、`-fast`、`:free` 等变体。搜索不勾选；整组选中或全选当前命中项后可逐项排除。保存的是供应商 ID 和完整模型 ID 的配对，立即与定时运行只检测刷新后仍匹配的项，不自动纳入新版本。默认只追加通过项，不移除原有勾选。
 - **旧规则与手动补全**：原 `targetModels` 继续按不区分大小写的精确名或显式 `*` 通配匹配，直到确认保存固定清单。手动检测仍可输入片段（如 `6.1` → `gpt-6.1-sol`）补全，支持键盘导航和供应商提示。
 - **立即检测按钮**：手动体检在已选模型提示旁新增「立即检测 · N 个模型」。
@@ -353,6 +353,8 @@ magpie plugin options github:napstablook666/magpie-provider-health '{"port":3498
 | `GET` | `/api/state` | `{ running, startedAt, finishedAt, total, done, gateway, error, selected, mode, modelFilter, providerScope, timeoutMs, magpieVersion, modelTotal, modelDone, results[] }` |
 | `POST` | `/api/check` | 启动检测（可选请求体 `{ "providers": ["id", ...], "mode": "selected" \| "representative", "timeoutMs": 30000, "models": ["provider/model", ...], "providerScope": "all" \| "enabled" }`）；正在检测时返回 `409` |
 | `POST` | `/api/provider/fallback` | `{ id }`：补测单个启用供应商的全部候选模型。返回 `202` 和 `runId`；不同供应商可并行补测 |
+| `GET` | `/api/provider/fallback?providerId=…` | 读取单家候选目录。用 `POST /api/provider/fallback` 提交 `{ id, models }` 精确补测非空清单，刷新后再次核对原始 ID |
+| `POST` | `/api/provider/fallback` | `{ runId, action }`，支持 `pause`、`resume`、`cancel`。暂停后在途请求可完成，恢复前不派新模型、不保存；保存阶段不接受控制 |
 | `GET` | `/api/provider/fallback` | 指定 `?runId=…` 读取该次补测的进度、汇总和模型明细；不指定则列出进行中与已完成的补测 |
 | `POST` | `/api/auto/cancel` | `{ runId }` 仅取消对应补测；空请求或 `{}` 只取消普通自动体检。无效 ID 不会取消其他任务。断线后按原 `runId` 重读进度 |
 | `POST` | `/api/provider/disable` | `{ id, off }`：`true` 停用（默认），`false` 启用 |
@@ -586,7 +588,7 @@ magpie-provider-health/
 
 ### 测试覆盖
 
-共 8 个测试文件、198 个用例，全部通过 `node --test` 运行：
+共 8 个测试文件、201 个用例，全部通过 `node --test` 运行：
 
 - **单元测试**（`test/plugin.test.mjs`）：HTTP 状态码与报错文案到各状态的映射；模型选型优先级。
 - **端到端测试**（`test/plugin.test.mjs`）：本地模拟网关，覆盖全部状态分类与结果顺序。

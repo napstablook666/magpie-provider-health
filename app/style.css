@@ -1765,6 +1765,27 @@ mark.hit {
 .fallback-msg.good { color: var(--ok); }
 .fallback-msg.warn { color: var(--warn); }
 .fallback-msg.error { color: var(--bad); }
+.provider-dialog {
+  width: min(480px, 90vw); max-height: 85vh; box-sizing: border-box; padding: 20px;
+  background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 14px;
+}
+.provider-dialog::backdrop { background: color-mix(in srgb, var(--muted) 52%, transparent); }
+.provider-dialog h2 { margin: 0; font-size: 16px; overflow-wrap: anywhere; }
+.provider-dialog p { color: var(--muted); margin: 8px 0 14px; }
+.provider-dialog > .fallback-actions { justify-content: flex-end; margin-top: 16px; }
+.provider-dialog .mini { min-height: 32px; }
+.provider-dialog .accept:not(:disabled) { background: var(--accent); color: var(--on-accent); }
+.provider-dialog .accept.danger:not(:disabled) { background: var(--bad); color: var(--on-accent); }
+.provider-dialog input[type=search] {
+  min-width: 120px; flex: 1; padding: 8px; color: inherit; background: var(--panel-2);
+  border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+}
+.provider-options { max-height: 42vh; overflow: auto; margin-top: 10px; overscroll-behavior: contain; }
+.provider-options label:not([hidden]), .provider-options > div {
+  display: flex; gap: 8px; align-items: center; padding: 7px; overflow-wrap: anywhere;
+}
+.provider-options label:hover { cursor: pointer; background: var(--panel-2); }
+.provider-options input { flex: none; accent-color: var(--accent); }
 .fallback-actions { margin-top: var(--sp-2); display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
 .fallback-action { margin-top: 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .fallback-note { font-size: var(--fs-xs); color: var(--muted); }

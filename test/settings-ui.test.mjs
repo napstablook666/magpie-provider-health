@@ -1930,6 +1930,13 @@ async function openDashboard({ state, record, settings, providers, respond } = {
     prepend(...children) { this.children.unshift(...children); }
     click() { if (!this.disabled) this.dispatchEvent(new Event("click")); }
     input(value) { this.value = value; this.dispatchEvent(new Event("input")); }
+    showModal() { this.open = true; }
+    close(value) {
+      this.open = false;
+      this.returnValue = value;
+      this.dispatchEvent(new Event("close"));
+    }
+    remove() { document.body.children = document.body.children.filter((child) => child !== this); }
   }
   const html = readFileSync(join(APP_DIR, "index.html"), "utf8");
   const nodes = new Map([...html.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => [id, new Element()]));
@@ -1963,6 +1970,7 @@ async function openDashboard({ state, record, settings, providers, respond } = {
     return { ok: true, json: async () => structuredClone(result) };
   }
   const document = Object.assign(new EventTarget(), {
+    body: new Element(),
     createElementNS: () => new Element(),
     getElementById: $, createElement: () => new Element(), createDocumentFragment: () => new Element(),
     createTextNode: (textContent) => ({ textContent }), documentElement: new Element(),
@@ -1987,7 +1995,7 @@ async function openDashboard({ state, record, settings, providers, respond } = {
     await next.fn();
     await flush();
   }
-  return { $, filters, requests, copies, data, poll };
+  return { $, filters, requests, copies, data, poll, dialog: () => document.body.children.at(-1) };
 }
 
 test("HTTP 补测按 runId 隔离取消：A 停止写入，B 正常保存，无 ID 仅取消普通任务", async (t) => {
@@ -2053,6 +2061,53 @@ function descendants(node) {
   return [node, ...(node.children || []).flatMap(descendants)];
 }
 
+test("自定义补测：只选筛选命中项，暂停轮询保留展开与滚动，失败不建议移除", async () => {
+  const active = { runId: "r", providerId: "alpha", running: true, models: [{ id: "m*", kind: "fail" }] };
+  const { $, requests, poll, dialog } = await openDashboard({
+    state: { running: false, results: [{ id: "alpha", status: "ok" }] },
+    respond(path, body) {
+      if (path.endsWith("?providerId=alpha")) return { providerId: "alpha", models: ["m*", "m1"] };
+      if (path.endsWith("?runId=r")) return active;
+      if (path === "api/provider/fallback" && body) {
+        if (body.action) active.paused = body.action === "pause";
+        return { ...active, ok: true };
+      }
+    },
+  });
+  const button = (node, label) => descendants(node).find((el) => el.text === label);
+  button($("tbody"), "选择模型检测").click();
+  await flush();
+  const find = (node, cls) => descendants(node).find((el) => el.className === cls);
+  descendants(dialog()).find((el) => el.type === "search").input("*");
+  button(dialog(), "全选当前 (1)").click();
+  button(dialog(), "检测所选 (1)").click();
+  await flush();
+  assert.deepEqual(requests.find((r) => r.body).body, { id: "alpha", models: ["m*"] });
+  const panel = $("fallback-panel");
+  await poll();
+  const details = find(panel, "fallback-models");
+  details.open = true;
+  details.children[1].scrollTop = 25;
+  button(panel, "暂停").click();
+  await flush();
+  await poll();
+  assert.equal(find(panel, "fallback-models"), details);
+  assert.equal(details.open, true);
+  assert.equal(details.children[1].scrollTop, 25);
+  assert.equal(details.children[1].children.length, 1);
+  button(panel, "继续").click();
+  await flush();
+  Object.assign(active, { running: false, status: "done", summary: { tested: 1, failed: 1, ok: 0, unknown: 0 } });
+  await poll();
+  assert.doesNotMatch(panel.textContent, /移除供应商/);
+  button(panel, "重新选择模型").click();
+  await flush();
+  assert.ok(button(dialog(), "检测所选 (1)"));
+  button(dialog(), "取消").click();
+  await flush();
+  assert.equal(requests.filter((r) => r.body?.models).length, 1);
+});
+
 test("补测卡片只取消 A，断线重读进度，重载接回 B，结束前不能关闭卡片", async () => {
   const results = ["alpha", "beta"].map((id) => ({ id, status: "network" }));
   const state = { running: false, modelFilter: ["chat"], results };
@@ -2064,6 +2119,7 @@ test("补测卡片只取消 A，断线重读进度，重载接回 B，结束前�
       return { active };
     }
     if (path === "api/provider/fallback") {
+      if (body.action) return { ok: true, runId: body.runId, paused: body.action === "pause", cancelRequested: body.action === "cancel" };
       const item = { providerId: body.id, runId: body.id + "-run", running: true };
       active.push(item);
       if (body.id === "beta") {
@@ -2072,7 +2128,6 @@ test("补测卡片只取消 A，断线重读进度，重载接回 B，结束前�
       }
       return item;
     }
-    if (path === "api/auto/cancel") return { ok: true, runId: body.runId };
     if (path.startsWith("api/provider/fallback?")) {
       if (offline) throw new Error("offline");
       return active.find((item) => path.endsWith(item.runId));
@@ -2089,13 +2144,13 @@ test("补测卡片只取消 A，断线重读进度，重载接回 B，结束前�
   assert.match(panel.textContent, /正在重读补测列表/);
   offline = false;
   await poll();
-  assert.equal(buttons(panel, "取消补测").length, 2);
+  assert.equal(buttons(panel, "停止").length, 2);
   assert.equal(buttons(panel, "×").length, 0);
-  buttons(panel, "取消补测")[0].click();
+  buttons(panel, "停止")[0].click();
   await flush();
   assert.match(panel.textContent, /alpha.*取消中.*beta/);
-  assert.equal(buttons(panel, "取消补测")[0].disabled, true);
-  assert.equal(buttons(panel, "取消补测")[1].disabled, false);
+  assert.equal(buttons(panel, "停止")[0].disabled, true);
+  assert.equal(buttons(panel, "停止")[1].disabled, false);
   offline = true;
   await poll();
   assert.match(panel.textContent, /正在重试/);
@@ -2109,12 +2164,12 @@ test("补测卡片只取消 A，断线重读进度，重载接回 B，结束前�
   const reopened = await openDashboard({ state, respond });
   offline = false;
   await reopened.poll();
-  assert.match(reopened.$("fallback-panel").textContent, /beta.*取消补测/);
+  assert.match(reopened.$("fallback-panel").textContent, /beta.*停止/);
   Object.assign(active[0], { running: false, status: "done", summary: { ok: 1 } });
   await reopened.poll();
   assert.match(reopened.$("fallback-panel").textContent, /beta.*已完成/);
   assert.deepEqual([...requests, ...reopened.requests].filter((r) => r.body).map((r) => r.body), [
-    { id: "alpha" }, { id: "beta" }, { runId: "alpha-run" },
+    { id: "alpha" }, { id: "beta" }, { runId: "alpha-run", action: "cancel" },
   ]);
 });
 

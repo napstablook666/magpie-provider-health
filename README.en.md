@@ -37,7 +37,7 @@ This repository is an enhanced fork of [Qiqi-Cici/magpie-provider-health](https:
 
 - **Auto health tab**: refreshes every provider's model catalogue, checks all or specified models, and automatically ticks the working ones, with scheduling, cancellation, progress and per-model details. The separate `magpie-provider-auto` plugin is no longer needed.
 - **Tiny streaming probe**: manual and automatic checks share the same streaming probe ("1+1=? 只回答数字，然后说：叮咚鸡", `max_tokens: 64`, 8-second first-output timeout) for Chat / Responses / Anthropic / Gemini; subscription and plugin accounts fall back to `magpie provider test`.
-- **Saving picks**: full runs select passing models by default, with an option to retain previous picks that were skipped or inconclusive. A single-provider recheck selects only passing models without changing your auto settings. A cancelled run, failed refresh or lack of passing models leaves picks intact. The plugin allows up to 180 seconds for `magpie provider set <id> models=…` and verifies the saved list.
+- **Saving picks**: full automatic runs select passing models by default, with an option to retain previous picks that were skipped or inconclusive. A full provider recheck selects only passing models without changing your auto settings. Full replacements use `magpie provider set <id> models=…`. Targeted runs and custom rechecks use `magpie provider models <id> +modelId` to append new passes to the current selection. Each write allows 180 seconds and is verified on disk. A failed refresh, no passes or stopping before the save leaves picks intact. Cancellation does not roll back earlier batches.
 - **Automatic checks · Target models**: search `deepseek-4.1-flash` across case, version `v` and separator differences, including `-500K`, `-1017`, `-fast` and `:free` variants. Search selects nothing. Select a group or all filtered matches, then exclude individual rows. Save exact provider ID and model ID pairs. Immediate and scheduled runs check only pairs still present after refresh, never new variants. Passing models are appended to picks by default.
 - **Legacy rules and manual autocomplete**: existing `targetModels` keep their case-insensitive exact or explicit `*` wildcard behavior until you confirm saving a fixed list. Manual checks retain fragment completion (e.g. `6.1` → `gpt-6.1-sol`), keyboard navigation and provider hints.
 - **Inline run button**: the manual tab adds “立即检测 · N 个模型” next to the selected-model hint.
@@ -352,6 +352,8 @@ Restart the plugin host (or toggle the plugin off and on in magpie) for a new po
 | `GET` | `/api/state` | `{ running, startedAt, finishedAt, total, done, gateway, error, selected, mode, modelFilter, providerScope, timeoutMs, magpieVersion, modelTotal, modelDone, results[] }` |
 | `POST` | `/api/check` | Start a check (optional body `{ "providers": ["id", ...], "mode": "selected" \| "representative", "timeoutMs": 30000, "models": ["provider/model", ...], "providerScope": "all" \| "enabled" }`); returns `409` while a check is running |
 | `POST` | `/api/provider/fallback` | `{ id }`: recheck all candidate models for one enabled provider. Returns `202` and a `runId`. Different providers can run concurrently. |
+| `GET` | `/api/provider/fallback?providerId=…` | List one provider’s candidates. POST `{ id, models }` to `/api/provider/fallback` for a nonempty selection of exact IDs, revalidated after refresh. |
+| `POST` | `/api/provider/fallback` | `{ runId, action }`: `pause`, `resume` or `cancel`. In-flight probes can finish while paused, but no more start and picks are not saved until resumed. Controls are unavailable during saving. |
 | `GET` | `/api/provider/fallback` | Use `?runId=…` for progress, summary and model details, or omit it to list active and completed rechecks. |
 | `POST` | `/api/auto/cancel` | `{ runId }` cancels only that recheck. An empty body or `{}` cancels only the regular automatic run. Invalid IDs do not affect other jobs. After disconnecting, read progress with the same `runId`. |
 | `POST` | `/api/provider/disable` | `{ id, off }`: `true` disables the provider (default); `false` enables it. |
@@ -587,7 +589,7 @@ magpie-provider-health/
 
 ### Test coverage
 
-Eight test files, 198 cases, all run with `node --test`:
+Eight test files, 201 cases, all run with `node --test`:
 
 - **Unit tests** (`test/plugin.test.mjs`) — mapping HTTP status codes and error messages to statuses; model selection priority.
 - **End-to-end** (`test/plugin.test.mjs`) — local mock gateway covering every status and result ordering.
