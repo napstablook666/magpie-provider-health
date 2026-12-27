@@ -10,7 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { _internal } from "../lib/server.mjs";
+import { _internal, startService } from "../lib/server.mjs";
 import { isExcludedProvider, modelMatchesPattern, modelsCacheDir, targetCandidates } from "../lib/auto-magpie.mjs";
 import { Runner } from "../lib/auto-runner.mjs";
 import { TargetSelection } from "../app/target-picker.js";
@@ -476,4 +476,193 @@ test("固定清单：未命中、刷新失败、取消、限流、超时和失�
     const summary = runner.getState().last.providers[0];
     assert.equal(summary.ok + summary.failed + summary.unknown + summary.skipped + summary.untested, summary.modelsTotal);
   }
+});
+
+async function historyApi(t, dir) {
+  const service = await startService({ port: 0, configDir: dir });
+  t.after(() => service.close());
+  return async (path = "", options, status = 200) => {
+    const res = await fetch(`${service.url}api/history${path}`, options);
+    assert.equal(res.status, status, path);
+    return res.json();
+  };
+}
+
+test("统一记录：按结束时间混排，重复加载与重开不重复，手动删除不影响自动", async (t) => {
+  const { dir, save } = isolatedAuto(t, []);
+  const at = (time) => `2026-01-01T${time}:00Z`;
+  const recent = { runId: "shared", trigger: "schedule", finishedAt: Date.parse(at("09:30")), status: "done", counts: { modelsTested: 2 } };
+  const old = { runId: "old", startedAt: Date.parse(at("08:30")), status: "error", error: "旧错误" };
+  save("provider-health-history.json", { version: 1, records: [
+    { id: "shared", finishedAt: at("09:48"), results: [{ id: "p", status: "ok" }] },
+    { id: "manual", finishedAt: at("09:12"), results: [] },
+  ] });
+  save("provider-auto-state.json", { settings: { auto: false }, last: { ...recent, providers: [{ id: "p", tested: 2, oldPicks: ["old"] }] },
+    history: [recent, old], fallbacks: [{ ...recent, runId: "extra" }], run: { id: "live", status: "running", pid: process.pid } });
+  mkdirSync(join(dir, "provider-auto-details"));
+  const doc = { runId: "shared", providers: { p: { models: [{ id: flash, kind: "ok" }] } } };
+  save("provider-auto-details/old.json", doc);
+  save("provider-auto-details/shared.json", { ...doc, runId: "wrong" });
+  save("provider-auto-details.json", doc);
+  for (let i = 0; i < 2; i++) {
+    const api = await historyApi(t, dir);
+    const list = await api();
+    assert.deepEqual(await api(), list);
+    assert.deepEqual(list.items.map((r) => r.id), ["shared", "auto:shared", "manual", "auto:old"]);
+    assert.deepEqual(list.items.map((r) => r.source), ["manual", "auto", "manual", "auto"]);
+    assert.ok(list.items.every((r) => !("providers" in r) && !("results" in r)));
+    assert.equal((await api("/shared")).record.results.length, 1);
+    const { record } = await api("/auto%3Ashared");
+    assert.equal(record.trigger, "schedule");
+    assert.equal(record.coverage, "partial");
+    assert.deepEqual(record.providers[0].oldPicks, ["old"]);
+    assert.deepEqual(record.providers[0].models, doc.providers.p.models);
+    const missing = (await api("/auto:old")).record;
+    assert.equal(missing.coverage, "summary");
+    assert.equal(missing.error, "旧错误");
+    assert.deepEqual(missing.providers, []);
+    if (i === 1) {
+      await api("/auto%3Ashared", { method: "DELETE" }, 404);
+      assert.equal((await api("/delete", { method: "POST", body: JSON.stringify({ ids: ["auto:shared", "shared"] }) })).deleted, 1);
+      assert.equal((await api("", { method: "DELETE" })).removed, 1);
+      assert.deepEqual((await api("?keys=1")).keys, ["auto:old", "auto:shared"]);
+    }
+  }
+});
+
+test("统一记录：无人开页时完成、部分取消、异常、未匹配和刷新失败各留一轮，明细计数守恒", async (t) => {
+  const { open, dir, live } = isolatedAuto(t, [{ id: "p", models: ["old"] }]);
+  const runner = open();
+  const pairs = [pair("p", flash), pair("p", mixed)];
+  runner.updateSettings({ mode: "target", targetPairs: pairs, targetAddPicks: false });
+  mkdirSync(join(dir, "provider-health-ledger.jsonl")); // 账本写入失败也必须收尾。
+  const ids = [];
+  for (const scenario of ["ok", "cancelled", "error", "no_match", "refresh_failed"]) {
+    live("p", [flash, mixed]);
+    runner._cli = async ([, cmd]) => {
+      if (cmd === "refresh") {
+        if (scenario === "no_match") live("p", [`${flash}-turbo`]);
+        return { code: scenario === "refresh_failed" ? 1 : 0, stdout: "", stderr: "" };
+      }
+      if (scenario === "error") throw new Error("模拟 worker 出错");
+      if (scenario === "cancelled") runner.cancelRun();
+      const tail = scenario === "cancelled" ? "" : `\n  ✗ chat ${mixed} · 429 · rate limit`;
+      return { code: 0, stdout: `  ✓ chat 100 ms · ${flash}${tail}`, stderr: "" };
+    };
+    const { runId } = runner.startRun(ids.length ? "manual" : "schedule");
+    assert.equal(runner.finishedRuns().length, ids.length);
+    await runner.runPromise;
+    ids.unshift(runId);
+    assert.deepEqual(open().finishedRuns().map((r) => r.runId), ids);
+  }
+  const api = await historyApi(t, dir);
+  const { items } = await api();
+  assert.deepEqual(items.map((r) => r.runId), ids);
+  assert.deepEqual(items.map((r) => r.status), ["done", "done", "error", "cancelled", "done"]);
+  assert.deepEqual(items.map((r) => r.counts.modelsTested), [0, 0, 0, 1, 2]);
+  assert.equal(items[0].refreshFailed, 1);
+  assert.equal(items[1].noMatch, 1);
+  assert.match(items[2].error, /worker/);
+  assert.equal(items[4].counts.modelsUnknown, 1);
+  for (const item of items) {
+    const { record } = await api(`/${encodeURIComponent(item.id)}`);
+    assert.deepEqual(record.targetPairs, pairs);
+    const [provider] = record.providers;
+    const c = record.counts;
+    assert.equal(c.modelsOk + c.modelsFailed + c.modelsUnknown + c.modelsSkipped + c.modelsUntested, c.modelsTotal);
+    assert.equal(c.modelsTested, provider.models.length);
+    assert.equal(c.modelsUntested, provider.untestedModels?.length || 0);
+    if (item.status === "cancelled") assert.deepEqual(provider.untestedModels, [mixed]);
+    if (item.noMatch) assert.deepEqual(provider.unmatchedModels, [flash, mixed]);
+    if (item.refreshFailed) assert.equal(provider.unmatchedModels, undefined);
+  }
+});
+
+test("统一记录：手动 50 条与自动 20 条独立保留，只有 last 时也可查，补测不占自动行", async (t) => {
+  const { dir, save } = isolatedAuto(t, []);
+  const history = Array.from({ length: 20 }, (_, i) => ({ runId: `r${i}`, finishedAt: 2000 - i, status: "done" }));
+  save("provider-health-history.json", { version: 1, records: Array.from({ length: 50 }, (_, i) => ({ id: `m${i}` })) });
+  save("provider-auto-state.json", { settings: { auto: false }, last: history[0], history });
+  const api = await historyApi(t, dir);
+  assert.equal((await api()).items.length, 70);
+  save("provider-auto-state.json", { settings: { auto: false }, last: history[0], fallbacks: history.slice(1, 5) });
+  assert.equal((await api()).items.length, 51);
+  assert.equal((await api("/auto:r0")).record.coverage, "summary");
+});
+
+test("统一记录：连续快速运行按历史顺序保留最近 20 份明细，旧 last 的供应商汇总可恢复", async (t) => {
+  const { dir, save, open, live } = isolatedAuto(t, [{ id: "p", models: ["old"] }]);
+  save("provider-auto-state.json", { settings: { auto: false }, last: { runId: "legacy", status: "done", finishedAt: 1000, providers: [{ id: "old" }] } });
+  save("provider-auto-details.json", { runId: "legacy", providers: { old: { models: [{ id: "saved", kind: "ok" }] } } });
+  live("p", [flash]);
+  const runner = open();
+  runner.updateSettings({ mode: "target", targetPairs: [pair("p", flash)], targetAddPicks: false });
+  runner._cli = async ([, cmd]) => ({ code: 0, stdout: cmd === "test" ? `  ✓ chat 100 ms · ${flash}` : "", stderr: "" });
+  for (let i = 0; i < 21; i++) {
+    runner.startRun();
+    await runner.runPromise;
+    if (!i) {
+      assert.deepEqual(open().finishedRuns()[1].providers, [{ id: "old" }]);
+      assert.equal(open().getDetails("legacy").providers.old.models[0].id, "saved");
+    }
+  }
+  const runs = open().finishedRuns();
+  assert.equal(runs.length, 20);
+  assert.deepEqual(readdirSync(join(dir, "provider-auto-details")).sort(), runs.map((r) => `${r.runId}.json`).sort());
+  for (const { runId } of runs) assert.equal(runner.getDetails(runId).summaries[0].tested, 1);
+});
+
+test("统一记录：全量无候选仍显示刷新失败，刷新阶段取消不把未核验的目标算作未匹配", async (t) => {
+  const { dir, open, live } = isolatedAuto(t, [{ id: "p", models: [] }]);
+  const runner = open();
+  runner.updateSettings({ mode: "all" });
+  runner._cli = async () => ({ code: 1, timedOut: true, stdout: "", stderr: "" });
+  runner.startRun();
+  await runner.runPromise;
+  live("p", [flash]);
+  runner.updateSettings({ mode: "target", targetPairs: [pair("p", flash)] });
+  runner._cli = async () => {
+    runner.cancelRun();
+    return { code: 1, aborted: true, stdout: "", stderr: "" };
+  };
+  runner.startRun();
+  await runner.runPromise;
+  const api = await historyApi(t, dir);
+  const { items: [cancelled, timeout] } = await api();
+  assert.equal(cancelled.status, "cancelled");
+  assert.equal(cancelled.noMatch, 0);
+  assert.equal((await api(`/${cancelled.id}`)).record.providers[0].unmatchedModels, undefined);
+  assert.equal(timeout.refreshFailed, 1);
+  assert.equal(timeout.counts.modelsTotal, 0);
+  assert.equal((await api(`/${timeout.id}`)).record.providers[0].refresh, "timeout");
+});
+
+test("统一记录：旧通配规则多批追加中取消，保留旧勾选并记录已写入的变化", async (t) => {
+  const old = Array.from({ length: 183 }, (_, i) => `old-${i}`);
+  const added = Array.from({ length: 181 }, (_, i) => `new-${i}`);
+  const provider = { id: "p", models: [...old] };
+  const { dir, open, save, live } = isolatedAuto(t, [provider]);
+  live("p", added);
+  save("provider-auto-state.json", { settings: { auto: false, mode: "target", targetModels: ["new-*"] } });
+  const runner = open();
+  const writes = [];
+  runner._cli = async ([, cmd, , ...args]) => {
+    if (cmd === "models") {
+      writes.push(args);
+      provider.models.push(...args.map((m) => m.slice(1)));
+      save("providers.json", { providers: [provider] });
+      runner.cancelRun();
+    }
+    const stdout = cmd === "test" ? args.map((m) => `  ✓ chat 100 ms · ${m}`).join("\n") : "";
+    return { code: 0, stdout, stderr: "" };
+  };
+  const { runId } = runner.startRun();
+  await runner.runPromise;
+  assert.deepEqual(writes, [added.slice(0, 180).map((m) => `+${m}`)]);
+  const api = await historyApi(t, dir);
+  const { record } = await api(`/auto:${runId}`);
+  assert.equal(record.status, "cancelled");
+  assert.equal(record.counts.providersChanged, 1);
+  assert.deepEqual(record.providers[0].oldPicks, old);
+  assert.deepEqual(record.providers[0].newPicks, [...old, ...added.slice(0, 180)]);
 });

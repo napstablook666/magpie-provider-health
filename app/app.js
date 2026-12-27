@@ -2274,7 +2274,7 @@
       return;
     }
     for (const target of targets) {
-      target.hidden = false;
+      target.hidden = target === fallbackPanelHistory && detailRecord?.source === "auto";
       const frag = document.createDocumentFragment();
       for (const fb of jobs) frag.appendChild(buildFallbackCard(fb));
       target.replaceChildren(frag);
@@ -2489,20 +2489,62 @@
     tabHistory.textContent = "检测记录 (" + historyItems.length + ")";
   }
 
+  function manualIds() {
+    return historyItems.filter((item) => item.source !== "auto").map((item) => item.id);
+  }
+
+  function historyText(tag, text, className = "") {
+    const el = document.createElement(tag);
+    el.className = className;
+    el.textContent = text;
+    return el;
+  }
+
+  function historySource(item) {
+    const auto = item.source === "auto";
+    const trigger = item.trigger === "schedule" ? "定时运行" : item.trigger === "manual" ? "立即运行" : "触发方式未记录";
+    const label = historyText("span", auto ? "自动 · " + trigger : "手动", "record-source" + (auto ? " auto" : ""));
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(svg.namespaceURI, "path");
+    path.setAttribute("d", auto ? "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M12 7v5l3 2" : "M4 3l16 8-7 2 5 7-3 2-5-7-4 5Z");
+    svg.append(path);
+    label.prepend(svg);
+    return label;
+  }
+
+  function runStatus(item) {
+    const labels = { done: "已完成", error: "出错", cancelled: "已取消", interrupted: "已中断" };
+    const parts = [labels[item.status] || "状态未记录"];
+    if (item.refreshFailed) parts.push(`${item.refreshFailed} 家刷新失败`);
+    if (item.noMatch) parts.push(`${item.noMatch} 家无匹配`);
+    if (item.coverage === "summary") parts.push("仅摘要");
+    if (item.coverage === "providers") parts.push("供应商汇总");
+    if (item.coverage === "partial") parts.push("部分明细");
+    return parts.join(" · ");
+  }
+
+  function autoMode(item) {
+    return item.mode === "target" ? "指定模型" : item.mode === "all" ? "全量模型" : "模式未记录";
+  }
+
+  function autoCounts(c = {}) {
+    return [["ok", "可用", c.modelsOk], ["bad", "不可用", c.modelsFailed], ["partial", "未判定", c.modelsUnknown],
+      ["idle", "跳过", c.modelsSkipped], ["idle", "未测", c.modelsUntested]];
+  }
+
   // 已选集合里不存在的 id 自动剔除（列表刷新 / 删除之后）。
   function pruneSelection() {
-    const alive = new Set(historyItems.map((item) => item.id));
+    const alive = new Set(manualIds());
     for (const id of [...historySelected]) {
       if (!alive.has(id)) historySelected.delete(id);
     }
   }
 
   function syncCheckAll() {
-    const total = historyItems.length;
-    let picked = 0;
-    for (const item of historyItems) {
-      if (historySelected.has(item.id)) picked++;
-    }
+    const total = manualIds().length;
+    const picked = historySelected.size;
     histCheckAll.disabled = total === 0;
     histCheckAll.checked = total > 0 && picked === total;
     histCheckAll.indeterminate = picked > 0 && picked < total;
@@ -2520,14 +2562,32 @@
     if (!isArmed("bulk")) histBulk.textContent = bulkLabel(false);
   }
 
+  let historyRequest = 0;
+  let detailRequest = 0;
+  async function checkHistory() {
+    if (document.hidden) return;
+    try {
+      const res = await fetch("api/history?keys=1", { cache: "no-store" });
+      if (!res.ok) return;
+      const { keys } = await res.json();
+      const current = historyItems.map((item) => item.id).sort();
+      if (historyError || keys.length !== current.length || keys.some((key, i) => key !== current[i])) await loadHistory();
+    } catch {
+      // 临时断线保留眼前的记录，下次轮询再试。
+    }
+  }
+
   async function loadHistory() {
+    const request = ++historyRequest;
     try {
       const res = await fetch("api/history", { cache: "no-store" });
       if (!res.ok) throw new Error("HTTP " + res.status);
       const body = await res.json();
+      if (request !== historyRequest) return;
       historyItems = Array.isArray(body && body.items) ? body.items : [];
       historyError = "";
     } catch (e) {
+      if (request !== historyRequest) return;
       historyError = "无法读取检测记录：" + errText(e);
     }
     pruneSelection();
@@ -2540,9 +2600,9 @@
     pruneSelection();
     updateHistoryTab();
 
-    histNote.textContent = historyItems.length ? "共 " + historyItems.length + " 条，最多保留最近 50 条。" : "";
-    histClear.disabled = !historyItems.length;
-    histClear.textContent = histClear.dataset.label || "清空历史";
+    histNote.textContent = historyItems.length ? `共 ${historyItems.length} 条 · 手动保留 50 条，自动保留 20 条（只读）` : "";
+    histClear.disabled = !manualIds().length;
+    histClear.textContent = histClear.dataset.label;
 
     if (historyError) {
       histErrorBox.hidden = false;
@@ -2570,6 +2630,7 @@
     for (const item of historyItems) {
       const tr = document.createElement("tr");
       tr.className = "hrow";
+      const auto = item.source === "auto";
       if (historySelected.has(item.id)) tr.classList.add("picked");
 
       // 复选框列
@@ -2588,31 +2649,37 @@
         syncCheckAll();
         updateBulkBar();
       });
-      tdCheck.appendChild(box);
+      if (!auto) tdCheck.appendChild(box);
 
       // 列类与 thead 保持一致（col-check / col-time / col-scope / col-sum / col-actions），
       // 窄屏隐藏「范围」列时表头与行才不会错位。
       const tdTime = document.createElement("td");
       tdTime.className = "time col-time";
-      tdTime.textContent = fmtDateTime(item.finishedAt || item.startedAt);
-      tdTime.title = tdTime.textContent;
+      const finished = fmtDateTime(item.finishedAt);
+      const time = finished === "—" ? "开始 " + fmtDateTime(item.startedAt) : finished;
+      tdTime.append(historySource(item), historyText("div", time));
 
       const tdScope = document.createElement("td");
       tdScope.className = "scope col-scope";
-      tdScope.textContent = scopeText(item);
+      tdScope.textContent = auto ? autoMode(item) : scopeText(item);
       if (Array.isArray(item.modelFilter) && item.modelFilter.length) tdScope.title = item.modelFilter.join(", ");
       else if (Array.isArray(item.selected) && item.selected.length) tdScope.title = item.selected.join(", ");
 
       const tdSum = document.createElement("td");
       tdSum.className = "sum col-sum";
-      const sum = item.summary && typeof item.summary === "object" ? item.summary : { ok: 0, partial: 0, bad: 0, idle: 0 };
-      const parts = [
+      tdSum.append(historyText("div", runStatus(item) + (auto ? " · 模型" : " · 供应商"), "record-status"));
+      const sum = item.summary || {};
+      const parts = auto ? autoCounts(item.counts || {}) : [
         ["ok", "可用", sum.ok],
         ["partial", "部分", sum.partial],
         ["bad", "异常", sum.bad],
         ["idle", "停用", sum.idle],
       ];
       for (const [cls, text, value] of parts) {
+        if (auto) {
+          if (value !== 0 || text === "可用") tdSum.append(historyText("span", `${text} ${value ?? "—"}`, "sumbadge " + cls));
+          continue;
+        }
         // 汇总徽标也是按钮：点击直接打开这条记录，并预选对应筛选（ok / partial / bad / idle）。
         const badge = document.createElement("button");
         badge.type = "button";
@@ -2649,7 +2716,8 @@
         onDeleteClick(item.id, delBtn);
       });
 
-      tdActions.append(viewBtn, delBtn);
+      tdActions.append(viewBtn);
+      if (!auto) tdActions.append(delBtn);
 
       // 点击整行（除复选框 / 按钮外）也能查看这条记录
       tr.addEventListener("click", (e) => {
@@ -2688,7 +2756,7 @@
 
   function renderDetailTable() {
     const record = detailRecord;
-    if (!record) return;
+    if (!record || record.source === "auto") return;
     const results = Array.isArray(record.results) ? record.results : [];
     fillChips(detailChips, results);
     dChips.hidden = !results.length;
@@ -2751,6 +2819,68 @@
     renderDetailTable();
   }
 
+  function renderAutoDetail(record, container) {
+    const c = record.counts || {};
+    addMeta("模式", autoMode(record));
+    addMeta("供应商", `${c.providers ?? "—"} 家 · ${c.providersChanged ?? "—"} 家勾选变化`, true);
+    addMeta("模型", `已测 ${c.modelsTested ?? "—"} / ${c.modelsTotal ?? "—"} · ` +
+      autoCounts(c).map(([, label, value]) => `${label} ${value ?? "—"}`).join(" · "), true);
+    if (record.mode === "target") {
+      const pairs = Array.isArray(record.targetPairs) ? record.targetPairs : [];
+      const rules = Array.isArray(record.targetModels) ? record.targetModels : [];
+      addMeta("指定模型", pairs.length ? pairs.map((p) => `${p?.providerId ?? "—"} / ${p?.modelId ?? "—"}`).join("、") : rules.join("、") || "未记录", true);
+    }
+    if (record.backup) addMeta("备份", record.backup, true);
+    if (!record.providers.length) {
+      container.append(historyText("div", "仅摘要 · 没有可恢复的供应商或模型明细。", "empty"));
+      return;
+    }
+    const statuses = {
+      ok: "完成", partial: "部分可用", no_valid: "无通过项", no_models: "无候选模型", no_match: "无匹配",
+      auth_failed: "认证失败", rate_limited: "限流中止", refresh_failed: "刷新失败", save_failed: "保存失败",
+      incomplete: "未测完", cancelled: "已取消", error: "出错",
+    };
+    const kinds = { ok: "可用", fail: "不可用", auth: "认证失败", unknown: "未判定", skip: "跳过" };
+    if (record.coverage === "partial") container.append(historyText("p", "仅恢复了部分明细，汇总按原记录显示。"));
+    for (const p of record.providers) {
+      const provider = document.createElement("details");
+      provider.open = record.providers.length <= 5;
+      const name = p.name && p.name !== p.id ? `${p.name}（${p.id}）` : p.id;
+      const status = statuses[p.status] || p.status || "供应商状态未记录";
+      const tested = Number.isFinite(p.tested) ? `已测 ${p.tested} / ${p.modelsTotal ?? "—"}` : `现存 ${p.models.length} 项明细`;
+      provider.append(historyText("summary", `${name} · ${status} · ${tested}`));
+      if (p.status !== "refresh_failed" && (p.refresh === "failed" || p.refresh === "timeout")) {
+        provider.append(historyText("p", p.refresh === "timeout" ? "刷新目录超时" : "刷新目录失败", "auto-warning"));
+      }
+      if (p.error) provider.append(historyText("p", p.error, "auto-warning"));
+      if (Number.isFinite(p.ok)) {
+        provider.append(historyText("p", `可用 ${p.ok} · 不可用 ${p.failed ?? "—"} · 未判定 ${p.unknown ?? "—"} · 跳过 ${p.skipped ?? "—"} · 未测 ${p.untested ?? "—"}`));
+      }
+      for (const [label, ids] of [["本轮未匹配", p.unmatchedModels], ["未测", p.untestedModels]]) {
+        if (Array.isArray(ids) && ids.length) provider.append(historyText("p", `${label}：${ids.join("、")}`, "auto-warning"));
+      }
+      const picks = (ids) => Array.isArray(ids) ? ids.join("、") || "无" : "未记录";
+      const changes = document.createElement("details");
+      const before = Array.isArray(p.oldPicks) ? p.oldPicks.length : "—";
+      const after = Array.isArray(p.newPicks) ? p.newPicks.length : "—";
+      changes.append(historyText("summary", `勾选 ${before} → ${after}`),
+        historyText("p", `运行前：${picks(p.oldPicks)}`), historyText("p", `运行后：${picks(p.newPicks)}`));
+      if (before !== "—" || after !== "—") provider.append(changes);
+      else provider.append(historyText("p", "勾选变化未记录"));
+      if (p.models.length < p.tested) provider.append(historyText("p", `仅恢复 ${p.models.length} / ${p.tested} 项模型结果。`));
+      for (const model of p.models) {
+        const modelLine = historyText("div", "", "auto-model");
+        const kind = kinds[model.kind] || model.kind || "结果未记录";
+        const ms = model.ms > 0 ? `${model.ms} ms` : "—";
+        modelLine.append(historyText("code", model.id), historyText("strong", kind, "kind-" + model.kind),
+          historyText("span", `${model.protocol || "—"} · ${ms} · HTTP ${model.httpStatus || "—"}`));
+        if (model.error) modelLine.append(historyText("span", model.error, "auto-error"));
+        provider.append(modelLine);
+      }
+      container.append(provider);
+    }
+  }
+
   function renderDetail(record, initialFilter) {
     detailRecord = record;
     detailExpanded = new Set();
@@ -2759,7 +2889,25 @@
     detailSearchInput.value = "";
     syncSearchClear(detailSearchInput, detailSearchClear);
     detailMeta.replaceChildren();
-    addMeta("完成时间", fmtDateTime(record.finishedAt || record.startedAt));
+    const auto = record.source === "auto";
+    const container = $("auto-detail");
+    container.replaceChildren();
+    container.hidden = !auto;
+    detailDelete.hidden = auto;
+    fallbackPanelHistory.hidden = auto || !fallbackJobs.size;
+    detailMeta.append(historySource(record));
+    addMeta("状态", runStatus(record), true);
+    addMeta("开始时间", fmtDateTime(record.startedAt));
+    addMeta("结束时间", fmtDateTime(record.finishedAt));
+    dBanner.hidden = !record.error;
+    dBanner.textContent = record.error || "";
+    if (auto) {
+      dChips.hidden = detailFilters.hidden = detailSearchbar.hidden = true;
+      dTbl.hidden = dEmpty.hidden = dNoResult.hidden = true;
+      dTbody.replaceChildren();
+      renderAutoDetail(record, container);
+      return;
+    }
     addMeta("范围", scopeText(record));
     addMeta("模式", modeLabel(record.mode));
     addMeta("超时", Number.isFinite(record.timeoutMs) ? secondsLabel(record.timeoutMs) : "—");
@@ -2773,22 +2921,16 @@
       addMeta("已选供应商", record.selected.join(", "), true);
     }
 
-    if (record.error) {
-      dBanner.hidden = false;
-      dBanner.textContent = record.error;
-    } else {
-      dBanner.hidden = true;
-      dBanner.textContent = "";
-    }
-
     // 打开一条新记录时默认看全部，除非调用方指定了筛选（如点汇总徽标进入）。
     setDetailFilter(initialFilter);
   }
 
   async function openDetail(id, initialFilter) {
     disarmConfirm();
+    const request = ++detailRequest;
     try {
       const res = await fetch("api/history/" + encodeURIComponent(id), { cache: "no-store" });
+      if (request !== detailRequest) return;
       if (res.status === 404) {
         // 记录可能已被清掉，刷新一次列表即可。
         detailId = null;
@@ -2800,19 +2942,24 @@
       }
       if (!res.ok) throw new Error("HTTP " + res.status);
       const body = await res.json();
+      if (request !== detailRequest) return;
       const record = body && body.record;
       if (!record) throw new Error("返回数据格式不对");
       detailId = record.id || id;
       renderDetail(record, initialFilter);
       histListView.hidden = true;
       histDetailView.hidden = false;
+      histBack.focus();
     } catch (e) {
+      if (request !== detailRequest) return;
       historyError = "无法读取这条记录：" + errText(e);
       renderHistory();
     }
   }
 
   function closeDetail() {
+    detailRequest++;
+    const previous = detailId;
     detailId = null;
     detailRecord = null;
     detailSearch = "";
@@ -2821,6 +2968,10 @@
     histDetailView.hidden = true;
     histListView.hidden = false;
     renderHistory();
+    if (previous && activeTab === "history") {
+      const index = historyItems.findIndex((item) => item.id === previous);
+      histTbody.rows[index]?.querySelector(".actions button")?.focus();
+    }
   }
 
   // ---- 二次点击确认 ----
@@ -3193,6 +3344,13 @@
   window.addEventListener("message", (event) => {
     if (event.source !== autoFrame.contentWindow) return;
     const data = event.data;
+    if (data?.type === "magpie-open-history") {
+      closeDetail();
+      switchTab("history");
+      tabHistory.focus();
+      tabHistory.scrollIntoView({ block: "nearest" });
+      return;
+    }
     if (!data || data.type !== "magpie-auto-height") return;
     const height = Math.max(640, Math.min(Number(data.height) || 760, 8000));
     autoFrame.style.height = height + "px";
@@ -3200,7 +3358,7 @@
   histBack.addEventListener("click", closeDetail);
 
   histCheckAll.addEventListener("change", () => {
-    if (histCheckAll.checked) historySelected = new Set(historyItems.map((item) => item.id));
+    if (histCheckAll.checked) historySelected = new Set(manualIds());
     else historySelected = new Set();
     renderHistory();
   });
@@ -3211,8 +3369,8 @@
     onBulkDeleteClick(histBulk);
   });
 
-  histClear.dataset.label = "清空历史";
-  histClear.dataset.armedLabel = "再点一次确认清空";
+  histClear.dataset.label = "清空手动记录";
+  histClear.dataset.armedLabel = "再点一次清空手动记录";
   histClear.addEventListener("click", () => {
     if (histClear.disabled) return;
     onClearClick(histClear);
@@ -3303,6 +3461,9 @@
       empty.textContent = "无法连接本地体检服务：" + errText(e);
     }
     // 先把记录条数显示在标签页上；切到记录页时还会再拉一次。
-    loadHistory();
+    if (location.hash === "#history") switchTab("history");
+    else loadHistory();
+    setInterval(checkHistory, 3000);
+    document.addEventListener("visibilitychange", checkHistory);
   })();
 })();
