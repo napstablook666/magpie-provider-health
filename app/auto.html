@@ -132,25 +132,34 @@
   .adv-full input[type="text"] { flex: 1; min-width: 220px; padding: 6px 9px; }
   .target-box { display: grid; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
   .target-box[hidden] { display: none; }
-  .target-box .field { white-space: normal; flex-wrap: wrap; }
-  .target-input-wrap { position: relative; flex: 1; min-width: 220px; display: flex; }
-  .target-input-wrap input { width: 100%; }
-  .target-suggest {
-    position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; right: 0; max-height: 240px; overflow-y: auto;
-    padding: 4px; background: var(--card); border: 1px solid var(--line-strong); border-radius: 9px; box-shadow: var(--shadow);
-    display: flex; flex-direction: column; gap: 2px;
+  .controls, .target-box, .adv-full, .advanced { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+  .adv-full input[type="text"] { min-width: 0; }
+  .target-box { overflow-wrap: anywhere; }
+  .target-box button { font-size: 13px; padding: 5px 10px; }
+  .target-box [hidden] { display: none; }
+  #targetFixed:not([hidden]) { display: grid; gap: 9px; }
+  #targetQuery { flex: 1 1 220px; min-width: 0; padding: 8px 10px; background: var(--card); border: 1px solid var(--line-strong); border-radius: 8px; }
+  #targetGroups, #targetChosen { max-height: 390px; overflow: auto; overscroll-behavior: contain; }
+  .target-group { border: 1px solid var(--line); border-radius: 9px; background: var(--card); padding: 6px 10px; }
+  .target-group + .target-group { margin-top: 8px; }
+  .target-group .group-title { color: var(--ink); font-size: 14px; padding-left: 0; text-align: left; }
+  .group-title::before { content: '▸ '; color: var(--muted); }
+  .group-title[aria-expanded=true]::before { content: '▾ '; }
+  .target-row { display: grid; align-items: center; grid-template-columns: auto minmax(130px, 27%) 1fr; gap: 10px; padding: 8px 4px; border-top: 1px solid var(--line); cursor: pointer; }
+  .target-row:has(:checked) { background: var(--accent-soft); }
+  .target-row input { accent-color: var(--accent); width: 16px; height: 16px; }
+  .target-row small { color: var(--muted); }
+  .target-row code { font-size: 13px; }
+  #targetPicked { cursor: pointer; color: var(--accent); font-weight: 600; }
+  #targetChosen { padding: 6px 0; max-height: 145px; }
+  #targetChosen button { text-align: left; }
+  #targetLegacy, #targetMigration { color: var(--warn); }
+  @media (max-width: 560px) {
+    .target-row { grid-template-columns: auto 1fr; gap: 2px 6px; }
+    .target-row code { grid-column: 2; }
+    .adv-grid .field { white-space: normal; flex-wrap: wrap; }
+    .adv-grid select { max-width: 100%; }
   }
-  .target-suggest[hidden] { display: none; }
-  .target-suggest-item {
-    display: flex; align-items: baseline; justify-content: space-between; gap: 10px; width: 100%; padding: 6px 8px;
-    border: 0; border-radius: 6px; background: transparent; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
-  }
-  .target-suggest-item:hover, .target-suggest-item.active { background: var(--accent-soft); color: var(--ink); }
-  .target-suggest-name { overflow-wrap: anywhere; }
-  .target-suggest-name mark { background: transparent; color: var(--accent); font-weight: 650; }
-  .target-suggest-prov { flex: none; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11.5px; }
-  .target-suggest-empty { padding: 6px 8px; color: var(--muted); font-size: 12px; }
-  .save-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); margin-left: 6px; vertical-align: 1px; }
   .scope-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; border-top: 1px solid var(--line); padding-top: 12px; }
   .progress-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 9px; }
   .progress-head h2, .results-head h2 { margin: 0; font-size: 15px; font-weight: 650; }
@@ -261,7 +270,7 @@
   <section class="card card-pad controls">
     <div class="row between">
       <div class="row">
-        <button id="runBtn" class="primary" type="button">立即运行一次</button>
+        <button id="runBtn" class="primary" type="button" disabled>立即运行一次</button>
         <button id="cancelBtn" class="danger" type="button" hidden>取消运行</button>
         <span id="runNote" class="hint"></span>
       </div>
@@ -273,27 +282,50 @@
       <span id="nextRun" class="hint"></span>
     </div>
 
-    <details class="advanced">
-      <summary>高级设置</summary>
-      <fieldset id="settingsFieldset" style="border:0;padding:0;margin:0;min-width:0">
-        <div class="adv-grid">
-          <label class="field adv-full">检测模式 <select id="mode"><option value="all">全量模型：刷新后检测全部候选</option><option value="target">指定模型：刷新后只找并检测这些模型</option></select></label>
-          <div id="targetBox" class="adv-full target-box" hidden>
-            <label class="field">指定模型 <span class="target-input-wrap"><input id="targetModels" type="text" placeholder="模型 ID，逗号或空格分隔，支持 * 通配，例如 gpt-6-luna, *claude*, t1" spellcheck="false" autocomplete="off" role="combobox" aria-autocomplete="list" aria-controls="targetSuggest" aria-expanded="false"><div id="targetSuggest" class="target-suggest" role="listbox" aria-label="模型名称补全" hidden></div></span></label>
-            <label class="toggle"><input id="targetAddPicks" type="checkbox" checked> 检测通过后加入勾选（只新增，不删除原有模型）</label>
+    <fieldset id="settingsFieldset" style="border:0;padding:0;margin:0;min-width:0">
+      <div class="controls">
+        <label class="field">检测模式 <select id="mode"><option value="all">全量模型</option><option value="target">指定模型</option></select></label>
+        <div id="targetBox" class="target-box" hidden>
+          <div id="targetLegacy" hidden>
+            <strong>沿用旧规则：</strong><code id="targetRules"></code>
+            <p>按名称匹配所有符合范围的供应商，不区分大小写。含 * 的通配规则可能纳入新版本。</p>
+            <button type="button" id="targetConvert">改用固定清单</button>
           </div>
+          <div id="targetFixed">
+            <p class="hint" id="targetMigration" hidden>保存固定清单后将停用旧规则。放弃更改可恢复旧规则。</p>
+            <div class="row">
+              <input type="search" id="targetQuery" placeholder="搜索模型或供应商，例如 deepseek-4.1-flash" aria-label="搜索模型或供应商" autocomplete="off" spellcheck="false">
+              <button type="button" id="targetRefresh" title="重新读取本地模型目录，不发起检测">刷新目录</button>
+            </div>
+            <div class="row between">
+              <span class="hint" id="targetCount" role="status"></span>
+              <button type="button" id="targetAll">全选可见</button>
+            </div>
+            <div id="targetGroups"></div>
+            <details><summary id="targetPicked"></summary><div id="targetChosen" class="row"></div></details>
+            <p class="hint">只检测勾选的供应商和完整模型 ID。搜索不会勾选；运行时刷新目录，跳过未匹配项。</p>
+          </div>
+          <label class="toggle"><input id="targetAddPicks" type="checkbox" checked> 检测通过后加入勾选（只新增，不删除原有模型）</label>
+        </div>
+        <details class="advanced">
+          <summary>高级设置</summary>
+          <div class="adv-grid">
           <label class="field">刷新/检测并发 <select id="concurrency"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
           <label class="field">每批模型数 <input id="chunkSize" type="number" min="2" max="32" step="1" inputmode="numeric"></label>
           <label class="toggle"><input id="keepUnknown" type="checkbox"> 保留旧勾选里的未判定模型</label>
           <label class="toggle"><input id="includeOff" type="checkbox"> 包含已停用的供应商</label>
           <label class="field adv-full">限定供应商 <input id="providersFilter" type="text" placeholder="留空 = 全部；可用逗号或空格分隔多个 id" spellcheck="false" autocomplete="off"></label>
-        </div>
-      </fieldset>
-    </details>
+          </div>
+        </details>
+      </div>
+    </fieldset>
 
     <div class="scope-line">
       <span id="scopeText" class="hint">正在读取供应商范围…</span>
-      <button id="saveBtn" type="button">保存设置</button>
+      <div class="row">
+        <button type="button" id="reopenBtn" class="ghost">重新打开设置</button>
+        <button id="saveBtn" class="primary" type="button" disabled>保存设置</button>
+      </div>
     </div>
   </section>
 
@@ -353,7 +385,8 @@
 </main>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script>
+<script type="module">
+import { createTargetPicker } from "./target-picker.js";
 (() => {
   const $ = (id) => document.getElementById(id);
   // 作为内嵌页时把内容高度告诉外层页面，避免出现双滚动条。
@@ -392,11 +425,9 @@
   let logLoadedFor = "";
   let timer = null;
   let pollBusy = false;
-  // 模型名自动补全
-  let modelCatalog = [];
-  let modelCatalogLoaded = false;
-  let targetSuggestItems = [];
-  let targetSuggestIndex = -1;
+  let saving = false;
+  let savedForm = "";
+  let saveVersion = 0;
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const fmtInt = (n) => nf.format(Number(n) || 0);
@@ -475,149 +506,17 @@
     return `<span class="badge ${cls}">${esc(label)}</span>`;
   }
 
-  // ---- 指定模型输入框的模型名自动补全 ----
-  function targetToken(value) {
-    const m = String(value || "").match(/[^\s,，;；]*$/);
-    return m ? m[0] : "";
-  }
+  const picker = createTargetPicker({
+    $, esc, request, onChange: markDirty,
+    readScope: () => ({
+      providers: parseProvidersFilter($("providersFilter").value),
+      includeOff: $("includeOff").checked,
+    }),
+  });
 
-  function replaceTargetToken(value, replacement) {
-    const text = String(value || "");
-    const token = targetToken(text);
-    return text.slice(0, text.length - token.length) + replacement;
-  }
-
-  async function loadModelCatalog() {
-    try {
-      const res = await fetch(api("api/model-catalog"), { cache: "no-store" });
-      if (!res.ok) throw new Error("HTTP " + res.status);
-      const body = await res.json();
-      modelCatalog = Array.isArray(body && body.models) ? body.models : [];
-    } catch {
-      modelCatalog = [];
-    } finally {
-      modelCatalogLoaded = true;
-    }
-    const input = $("targetModels");
-    if (input && document.activeElement === input && targetToken(input.value).trim()) renderTargetSuggest();
-  }
-
-  function closeTargetSuggest() {
-    const box = $("targetSuggest");
-    if (!box) return;
-    box.hidden = true;
-    box.replaceChildren();
-    $("targetModels").setAttribute("aria-expanded", "false");
-    $("targetModels").removeAttribute("aria-activedescendant");
-    targetSuggestItems = [];
-    targetSuggestIndex = -1;
-  }
-
-  function setTargetSuggestActive(index) {
-    const box = $("targetSuggest");
-    const buttons = Array.from(box.querySelectorAll(".target-suggest-item"));
-    if (!buttons.length) return;
-    targetSuggestIndex = ((index % buttons.length) + buttons.length) % buttons.length;
-    buttons.forEach((btn, i) => btn.classList.toggle("active", i === targetSuggestIndex));
-    const active = buttons[targetSuggestIndex];
-    if (!active) return;
-    $("targetModels").setAttribute("aria-activedescendant", active.id);
-    if (typeof active.scrollIntoView === "function") active.scrollIntoView({ block: "nearest" });
-  }
-
-  function renderTargetSuggest() {
-    const input = $("targetModels");
-    const box = $("targetSuggest");
-    if (!input || !box) return;
-    const q = targetToken(input.value).trim().toLowerCase();
-    if (!q || input.disabled || $("targetBox").hidden) {
-      closeTargetSuggest();
-      return;
-    }
-    const scored = [];
-    for (const item of modelCatalog) {
-      if (!item || typeof item.id !== "string") continue;
-      const low = item.id.toLowerCase();
-      const at = low.indexOf(q);
-      if (at < 0) continue;
-      const boundary = at === 0 || /[\/\-_.\s@]/.test(low[at - 1]);
-      scored.push({ item, rank: at === 0 ? 0 : boundary ? 1 : 2, len: item.id.length });
-    }
-    scored.sort(
-      (a, b) =>
-        a.rank - b.rank ||
-        a.len - b.len ||
-        a.item.id.localeCompare(b.item.id, undefined, { numeric: true, sensitivity: "base" }),
-    );
-    const items = scored.slice(0, 30).map((x) => x.item);
-    targetSuggestItems = items;
-    targetSuggestIndex = -1;
-    box.replaceChildren();
-    if (!items.length) {
-      const empty = document.createElement("div");
-      empty.className = "target-suggest-empty";
-      empty.textContent = modelCatalogLoaded ? "没有匹配的模型名" : "正在读取模型目录…";
-      box.appendChild(empty);
-      box.hidden = false;
-      input.setAttribute("aria-expanded", "true");
-      return;
-    }
-    const frag = document.createDocumentFragment();
-    items.forEach((item, i) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "target-suggest-item";
-      btn.id = "target-suggest-opt-" + i;
-      btn.setAttribute("role", "option");
-      btn.dataset.id = item.id;
-
-      const nameEl = document.createElement("span");
-      nameEl.className = "target-suggest-name";
-      const at = item.id.toLowerCase().indexOf(q);
-      if (at >= 0) {
-        nameEl.append(document.createTextNode(item.id.slice(0, at)));
-        const mark = document.createElement("mark");
-        mark.textContent = item.id.slice(at, at + q.length);
-        nameEl.append(mark, document.createTextNode(item.id.slice(at + q.length)));
-      } else {
-        nameEl.textContent = item.id;
-      }
-
-      const provEl = document.createElement("span");
-      provEl.className = "target-suggest-prov";
-      const providers = Array.isArray(item.providers) ? item.providers : [];
-      provEl.textContent = providers.slice(0, 3).join(" · ") + (providers.length > 3 ? " 等" : "");
-      provEl.title = providers.join(" · ");
-      btn.append(nameEl, provEl);
-      btn.addEventListener("mousedown", (e) => {
-        e.preventDefault();
-        chooseTargetSuggestion(item.id);
-      });
-      btn.addEventListener("mousemove", () => {
-        if (targetSuggestIndex !== i) setTargetSuggestActive(i);
-      });
-      frag.appendChild(btn);
-    });
-    box.appendChild(frag);
-    box.hidden = false;
-    input.setAttribute("aria-expanded", "true");
-  }
-
-  function chooseTargetSuggestion(id) {
-    const input = $("targetModels");
-    input.value = replaceTargetToken(input.value, id);
-    closeTargetSuggest();
-    if (!dirty) {
-      dirty = true;
-      updateSaveBtn();
-    }
-    input.focus();
-    try {
-      const end = input.value.length;
-      input.setSelectionRange(end, end);
-    } catch {
-      // 忽略不支持光标定位的环境
-    }
+  function markDirty() {
+    dirty = JSON.stringify(formSettings()) !== savedForm;
+    renderControls();
   }
 
   function syncSettings(settings, scope) {
@@ -629,17 +528,17 @@
     $("includeOff").checked = Boolean(settings.includeOff);
     $("providersFilter").value = (settings.providers || []).join(", ");
     $("mode").value = settings.mode === "target" ? "target" : "all";
-    $("targetModels").value = (settings.targetModels || []).join(", ");
+    picker.reset(settings);
     $("targetAddPicks").checked = settings.targetAddPicks !== false;
     updateModeUI();
     dirty = false;
+    savedForm = JSON.stringify(formSettings());
     updateSaveBtn();
     renderScope(scope);
   }
 
   function updateModeUI() {
     const target = $("mode").value === "target";
-    if (!target) closeTargetSuggest();
     $("targetBox").hidden = !target;
     const matchBtn = $("filterSeg").querySelector('button[data-filter="match"]');
     if (matchBtn) matchBtn.hidden = !target;
@@ -653,9 +552,8 @@
     if (!scope) return;
     const parts = [];
     if (scope.mode === "target") {
-      const targets = (scope.targetModels || []).join(", ");
-      parts.push(`指定模型（${targets || "未填写"}）命中 ${fmtInt(scope.matchedProviders)} / ${fmtInt(scope.providers)} 个供应商 · 约 ${fmtInt(scope.models)} 个待测模型`);
-      if (!(scope.targetModels || []).length) parts.push("请先填写指定模型并保存设置");
+      const targets = scope.targetPairCount == null ? (scope.targetModels || []).join(", ") : `固定 ${scope.targetPairCount} 项`;
+      parts.push(`已保存：指定模型（${targets || "未选择"}）· ${fmtInt(scope.matchedProviders)} 家供应商 · 预计检测 ${fmtInt(scope.models)} 项`);
     } else {
       parts.push(`当前范围：${fmtInt(scope.providers)} 个供应商 · 约 ${fmtInt(scope.models)} 个候选模型`);
     }
@@ -665,8 +563,14 @@
 
   function updateSaveBtn() {
     const btn = $("saveBtn");
-    btn.innerHTML = "保存设置" + (dirty ? '<span class="save-dot" aria-hidden="true"></span>' : "");
-    btn.disabled = !leader();
+    const pairs = picker.pairs();
+    const fixed = $("mode").value === "target" && pairs !== null;
+    const converting = Boolean(payload?.state?.settings?.targetModels?.length && pairs !== null);
+    $("targetMigration").hidden = !converting;
+    btn.textContent = saving ? "保存中…" : converting ? "确认保存为固定清单" : fixed ? `保存设置 · ${pairs.length}` : "保存设置";
+    btn.disabled = !payload || !leader() || saving || !dirty || ((fixed || converting) && !pairs.length);
+    $("reopenBtn").disabled = !payload || saving;
+    $("reopenBtn").textContent = dirty ? "放弃更改并重开" : "重新打开设置";
   }
 
   function applyLeader() {
@@ -682,9 +586,10 @@
       badge.textContent = "只读查看 · 另一实例负责调度";
       badge.className = "badge muted";
     }
-    $("settingsFieldset").disabled = !isLeader;
-    $("auto").disabled = !isLeader;
-    $("interval").disabled = !isLeader;
+    const disabled = !payload || !isLeader || saving;
+    $("settingsFieldset").disabled = disabled;
+    $("auto").disabled = disabled;
+    $("interval").disabled = disabled;
     updateSaveBtn();
   }
 
@@ -723,33 +628,20 @@
     const scope = payload?.scope || null;
     const isLeader = leader();
     const runBtn = $("runBtn");
-    const needTarget = scope && scope.mode === "target" && (!(scope.targetModels || []).length || !scope.matchedProviders);
-    runBtn.disabled = Boolean(run) || !isLeader || (scope && scope.providers === 0) || Boolean(needTarget);
+    const needTarget = scope?.mode === "target" && !scope.matchedProviders;
+    runBtn.disabled = !payload || dirty || saving || Boolean(run) || !isLeader || !scope?.providers || needTarget;
     runBtn.textContent = run ? "运行中…" : "立即运行一次";
     $("cancelBtn").hidden = !run;
     $("cancelBtn").disabled = !run || !isLeader;
 
     if (!isLeader) $("runNote").textContent = "当前实例只读；请在负责调度的实例里操作。";
     else if (run) $("runNote").textContent = run.phase === "refresh" ? "正在刷新模型目录…" : run.mode === "target" ? "正在检测命中的指定模型…" : "正在逐个检测模型…";
-    else if (scope && scope.mode === "target" && !(scope.targetModels || []).length) $("runNote").textContent = "指定模型模式：请先填写要筛选/检测的模型 ID 并保存设置。";
+    else if (dirty) $("runNote").textContent = $("mode").value === "target" && picker.pairs()?.length === 0 ? "请勾选至少一项并保存设置。" : "有未保存的更改，请先保存或放弃更改。";
     else if (scope && scope.mode === "target" && !scope.matchedProviders) $("runNote").textContent = "当前启用供应商的目录里没有匹配的指定模型。";
     else if (scope && scope.providers === 0) $("runNote").textContent = "当前范围内没有可检测的供应商。";
     else $("runNote").textContent = "";
 
     const settings = payload?.state?.settings;
-    if (settings && !dirty) {
-      $("auto").checked = Boolean(settings.auto);
-      $("interval").value = settings.intervalHours;
-      $("concurrency").value = String(settings.concurrency);
-      $("chunkSize").value = settings.chunkSize;
-      $("keepUnknown").checked = Boolean(settings.keepUnknown);
-      $("includeOff").checked = Boolean(settings.includeOff);
-      $("providersFilter").value = (settings.providers || []).join(", ");
-      $("mode").value = settings.mode === "target" ? "target" : "all";
-      $("targetModels").value = (settings.targetModels || []).join(", ");
-      $("targetAddPicks").checked = settings.targetAddPicks !== false;
-      updateModeUI();
-    }
     renderScope(scope);
 
     const nextEl = $("nextRun");
@@ -764,7 +656,6 @@
     const backup = last?.backup;
     $("backupFoot").hidden = !backup;
     if (backup) $("backupFoot").innerHTML = "最近一次备份：<code>" + esc(backup) + "</code>";
-    updateSaveBtn();
     applyLeader();
   }
 
@@ -1021,19 +912,21 @@
     if (pollBusy) return;
     pollBusy = true;
     try {
+      const version = saveVersion;
       const next = await request("api/state");
+      if (saving || version !== saveVersion) return;
       const wasRunning = Boolean(currentRun());
       const settings = payload?.state?.settings;
       payload = next;
       const serverSettings = payload.state?.settings;
-      if (serverSettings && (!settings || !dirty)) {
-        // 首次载入或本地没有未保存改动时，跟随服务端设置。
-        if (!dirty) syncSettings(serverSettings, payload.scope);
+      if (serverSettings && !dirty && JSON.stringify(settings) !== JSON.stringify(serverSettings)) {
+        syncSettings(serverSettings, payload.scope);
       }
       apply();
       if (wasRunning && !currentRun()) {
         // 刚结束：拉一次最终日志与结果。
         logLoadedFor = "";
+        picker.load();
         renderProgress();
       }
     } catch (error) {
@@ -1059,8 +952,9 @@
     return String(value || "").split(/[\s,，]+/).map((s) => s.trim()).filter(Boolean);
   }
 
-  async function saveSettings() {
-    const body = {
+  function formSettings() {
+    const targetPairs = picker.pairs();
+    return {
       auto: $("auto").checked,
       intervalHours: Number($("interval").value),
       concurrency: Number($("concurrency").value),
@@ -1068,10 +962,19 @@
       keepUnknown: $("keepUnknown").checked,
       includeOff: $("includeOff").checked,
       mode: $("mode").value === "target" ? "target" : "all",
-      targetModels: parseProvidersFilter($("targetModels").value),
+      targetPairs,
+      targetModels: targetPairs === null ? payload.state.settings.targetModels : [],
       targetAddPicks: $("targetAddPicks").checked,
       providers: parseProvidersFilter($("providersFilter").value),
     };
+  }
+
+  async function saveSettings() {
+    if (saving || $("saveBtn").disabled) return;
+    const body = formSettings();
+    saving = true;
+    saveVersion++;
+    renderControls();
     try {
       const res = await request("api/settings", {
         method: "PUT",
@@ -1090,6 +993,10 @@
       toast("设置已保存");
     } catch (error) {
       toast("保存失败：" + error.message, true);
+    } finally {
+      saving = false;
+      saveVersion++;
+      renderControls();
     }
   }
 
@@ -1122,16 +1029,20 @@
   // ---- 事件绑定 ----
   $("runBtn").addEventListener("click", startRun);
   $("cancelBtn").addEventListener("click", cancelRun);
-  $("refreshBtn").addEventListener("click", () => { logLoadedFor = ""; poll(); });
+  $("refreshBtn").addEventListener("click", () => { logLoadedFor = ""; picker.load(); poll(); });
   $("saveBtn").addEventListener("click", saveSettings);
 
-  for (const id of ["auto", "interval", "mode", "targetModels", "targetAddPicks", "concurrency", "chunkSize", "keepUnknown", "includeOff", "providersFilter"]) {
-    const markDirty = () => {
-      if (!dirty) { dirty = true; updateSaveBtn(); }
+  $("reopenBtn").onclick = () => {
+    syncSettings(payload.state.settings, payload.scope);
+    renderControls();
+    picker.load();
+  };
+  for (const id of ["auto", "interval", "mode", "targetAddPicks", "concurrency", "chunkSize", "keepUnknown", "includeOff", "providersFilter"]) {
+    $(id).addEventListener("input", () => {
       if (id === "mode") updateModeUI();
-    };
-    $(id).addEventListener("input", markDirty);
-    $(id).addEventListener("change", markDirty);
+      if (id === "includeOff" || id === "providersFilter") picker.render();
+      markDirty();
+    });
   }
 
   $("filterSeg").addEventListener("click", (event) => {
@@ -1170,54 +1081,9 @@
     if (!document.hidden) poll();
   });
 
-  const targetInput = $("targetModels");
-  targetInput.addEventListener("input", renderTargetSuggest);
-  targetInput.addEventListener("focus", () => {
-    if (targetInput.value.trim()) renderTargetSuggest();
-  });
-  targetInput.addEventListener("keydown", (event) => {
-    const box = $("targetSuggest");
-    const open = !!(box && !box.hidden);
-    if (open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-      if (!targetSuggestItems.length) return;
-      event.preventDefault();
-      const step = event.key === "ArrowDown" ? 1 : -1;
-      setTargetSuggestActive(
-        targetSuggestIndex < 0 ? (step > 0 ? 0 : targetSuggestItems.length - 1) : targetSuggestIndex + step,
-      );
-      return;
-    }
-    if (open && (event.key === "Enter" || event.key === "Tab")) {
-      const chosen =
-        targetSuggestIndex >= 0 && targetSuggestItems[targetSuggestIndex]
-          ? targetSuggestItems[targetSuggestIndex]
-          : targetSuggestItems.length === 1
-            ? targetSuggestItems[0]
-            : null;
-      if (chosen) {
-        event.preventDefault();
-        chooseTargetSuggestion(chosen.id);
-        return;
-      }
-      if (event.key === "Enter") {
-        event.preventDefault();
-        closeTargetSuggest();
-      }
-      return;
-    }
-    if (event.key === "Escape" && open) {
-      event.preventDefault();
-      closeTargetSuggest();
-    }
-  });
-  targetInput.addEventListener("blur", () => {
-    // 延迟关闭，让选项上的 mousedown 先完成选择。
-    setTimeout(() => {
-      if (document.activeElement !== targetInput) closeTargetSuggest();
-    }, 120);
-  });
-
-  loadModelCatalog();
+  applyLeader();
+  $("runBtn").disabled = true;
+  picker.load();
 
   poll();
 })();

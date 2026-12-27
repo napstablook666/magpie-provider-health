@@ -3,9 +3,13 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## 未发布
+
+- 自动体检支持跨供应商搜索、归组、批选与排除，按供应商 ID 和原始模型 ID 保存固定清单，刷新后只检测仍匹配的配对。原精确名与显式通配规则保留至用户确认转换。新增 5 个隔离回归用例，覆盖实际派发与勾选保护。
+
 ## Fork 变更（2026-12-20，基于 0.1.2）
 
-本分支合并自动体检、模型名自动补全、立即检测按钮与 API 签到排除，保持上游 0.1.2 版本号以便插件内自动更新；全部 **172 tests** 覆盖八个测试文件（eight files）：
+本分支合并自动体检、模型名自动补全、立即检测按钮与 API 签到排除，保持上游 0.1.2 版本号以便插件内自动更新；全部 **177 tests** 覆盖八个测试文件（eight files）：
 
 - 新增 `test/merged-features.test.mjs` 回归检查（脚本/内联脚本 `node --check`、静态资源白名单与存在性、API 签到排除、指定模型匹配）。
 - 完整测试文件：`test/plugin.test.mjs`、`test/features.test.mjs`、`test/protocols.test.mjs`、`test/selected-models.test.mjs`、`test/options-compat.test.mjs`、`test/recovery-scope.test.mjs`、`test/settings-ui.test.mjs`、`test/merged-features.test.mjs`。
