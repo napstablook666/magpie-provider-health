@@ -1780,6 +1780,24 @@ mark.hit {
   min-width: 120px; flex: 1; padding: 8px; color: inherit; background: var(--panel-2);
   border: 1px solid var(--line-strong); border-radius: var(--r-sm);
 }
+#update-route-group:not([hidden]) + #edit-scope { margin-left: 0; }
+.route-dialog { width: min(620px, 94vw); overflow-wrap: anywhere; }
+.route-dialog input[type=search], .route-dialog select {
+  display: block; width: 100%; box-sizing: border-box; font: inherit;
+}
+.route-dialog select {
+  margin-top: 8px; padding: 8px; color: inherit; background: var(--panel-2);
+  border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+}
+.route-dialog [role=status] { font-weight: 600; }
+.route-diff:not(:empty) {
+  margin: 12px 0; max-height: 32vh; overflow: auto; overscroll-behavior: contain;
+  padding: 0 12px 10px; background: var(--panel-2); border-radius: var(--r-sm);
+}
+.route-diff strong { display: block; padding-top: 10px; }
+.route-diff > div { padding: 3px 0; white-space: pre-wrap; }
+.route-dialog label { cursor: pointer; }
+.route-dialog input[type=checkbox] { accent-color: var(--bad); vertical-align: middle; margin-right: 6px; }
 .provider-options { max-height: 42vh; overflow: auto; margin-top: 10px; overscroll-behavior: contain; }
 .provider-options label:not([hidden]), .provider-options > div {
   display: flex; gap: 8px; align-items: center; padding: 7px; overflow-wrap: anywhere;

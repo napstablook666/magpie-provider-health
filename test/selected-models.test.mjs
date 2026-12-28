@@ -11,6 +11,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startService, _internal } from "../lib/server.mjs";
+import { createRouteGroups, memberChanges, rankGroups } from "../lib/route-groups.mjs";
+import * as fs from "node:fs";
 
 const {
   preferredProtocol,
@@ -215,6 +217,170 @@ const okEmbeddings = () => jsonRes(200, { data: [{ index: 0, embedding: [0.1, 0.
 const authFail = () => jsonRes(401, { error: { message: "Invalid API key" } });
 const upstreamFail = () => jsonRes(500, { error: { message: "upstream exploded" } });
 
+const routeFlash = "vendor/deepseek-v4.1-flash-1017:free";
+const routeOk = (model) => ({ model, status: "ok", attempts: [{ status: "ok" }] });
+
+test("路由组：按系列、别名和成员推荐，拒绝版本或档位冲突和歧义", () => {
+  const keys = ["a/" + routeFlash, "b/DS_4_1_Flash", "c/short"];
+  const wrong = ["4-flash", "4.10-flash", "4.1-pro"].map((v) => ({ id: `deepseek-v${v}`, members: keys }));
+  const match = { id: "auto-candidate", aliases: ["DeepSeek V4.1 Flash"], members: ["c/short"] };
+  assert.equal(rankGroups(wrong, keys).recommended, null);
+  assert.equal(rankGroups([{ id: "gpt-5-mini", members: keys }], keys).recommended, null);
+  assert.equal(rankGroups([...wrong, match], keys).recommended, match.id);
+  assert.equal(rankGroups([match, { ...match, id: "another" }], keys).recommended, null);
+  assert.equal(rankGroups([match], [...keys, "d/deepseek-v4.1-pro"]).recommended, null);
+  assert.equal(rankGroups([{ id: "custom", members: ["c/short"] }], keys).recommended, "custom");
+});
+
+test("路由组：只认精确通过配对，保序去重并复核勾选、可见性与组内停用", () => {
+  const doc = { providers: { a: { models: "all" }, b: { models: ["x", { id: "y", off: true }] }, c: { noModels: true } } };
+  const group = { members: ["b/x", "a/X", "a/X", "old/*", "group/nested", "old/x#alt"], off: ["a/off"] };
+  const rows = ["a", "b", "c"].map((id) => ({ id, models: [
+    ...["x", "x", "X", "y", "off", "gone"].map(routeOk),
+    ...["unknown", "failed", "skipped", "pending"].map((status) => ({ ...routeOk(status), status })),
+    { model: "untested", status: "ok", attempts: [] },
+  ] }));
+  const visible = new Map(rows.map(({ id, models }) => [id, models.filter((m) => m.model !== "gone")]));
+  const result = memberChanges(doc, group, rows, visible);
+  assert.deepEqual(result.members, ["b/x", "a/X", "a/x", "a/y"]);
+  assert.deepEqual(result.removed.map((r) => r.id), group.members.slice(2));
+  assert.match(memberChanges(doc, { ...group, routing: "manual", pick: "old/*" }, rows, visible).blocked, /手动/);
+  assert.match(memberChanges(doc, group, rows, new Map()).blocked, /不能清空/);
+});
+
+test("路由组：隔离网关手动检测，禁用、移除和取消勾选后确认才覆盖，无重测", async (t) => {
+  const providers = ["a", "b", "c", "d", "e", "f"].map((id) => ({ id, name: "同名" }));
+  providers[3].plugin = true;
+  providers[5].models = ["short"];
+  const keys = ["a/" + routeFlash, "a/fail", ...providers.slice(1).map((p) => p.id + "/short")];
+  const models = [...keys, "a/untested"].map((id) => ({ id }));
+  const { gateway, cfg, service } = await runCheck(t, { providers, models, post: false,
+    dispatch: (call) => callInfo(call).model === "a/fail" ? authFail() : okChat() });
+  const file = join(cfg, "providers.json");
+  const group = { id: "auto-deepseek-v4-1-flash", name: "DeepSeek 4.1 Flash", routing: "order", stays: "session",
+    members: ["b/short", "group/legacy", "c/short", "a/untested"], seen: ["legacy"], rules: [{ tag: 1 }] };
+  const doc = { providers, groups: [group, { id: "other", members: ["c/short"] }, { id: "hidden", hidden: true },
+    { id: "dup", members: [] }, { id: "dup", members: [] }], unrelated: "private-field" };
+  const raw = JSON.stringify(doc, null, 2);
+  writeFileSync(file, raw);
+  const read = () => readFileSync(file, "utf8");
+  const request = async (path, body, status = 200) => {
+    const res = await fetch(service.url + "api/" + path, body && { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json();
+    assert.equal(res.status, status, JSON.stringify(data));
+    assert.ok(!JSON.stringify(data).includes("private-field"));
+    return data;
+  };
+  assert.equal((await postCheck(service.url, { mode: "selected", models: keys })).status, 202);
+  const { runId, results } = await waitForFinish(service.url);
+  assert.equal(results[0].status, "partial");
+  const count = gateway.calls.length;
+  assert.equal(read(), raw);
+  await request("provider/disable", { id: "c", off: true });
+  for (const id of ["d", "e"]) await request("provider/remove", { id, confirmed: true });
+  await request("models/remove", { confirmed: true, items: [{ providerId: "f", modelId: "short" }] });
+  const baseline = read();
+  const list = await request("route-groups?runId=" + runId);
+  assert.deepEqual(list.groups.map((g) => g.id), [group.id, "other"]);
+  assert.equal(list.recommended, group.id);
+  const body = { runId, groupId: group.id };
+  const preview = () => request("route-groups/preview", body);
+  const apply = (extra, status) => request("route-groups/apply", { ...body, confirmed: true, ...extra }, status);
+  const p = await preview();
+  assert.deepEqual(p.members, ["b/short", keys[0]]);
+  assert.deepEqual(p.excluded.map((e) => e.id), keys.slice(3));
+  assert.deepEqual(p.removed.map((e) => e.id), group.members.slice(1));
+  assert.equal(read(), baseline);
+  await apply({ ticket: p.ticket, confirmed: false }, 400);
+  await apply({ ticket: p.ticket }, 409);
+  await apply({ ticket: (await preview()).ticket, groupId: "other" }, 409);
+  const drift = await preview();
+  models.push({});
+  await apply({ ticket: drift.ticket }, 502);
+  models.pop();
+  const changed = await preview();
+  models.shift();
+  await apply({ ticket: changed.ticket }, 409);
+  models.unshift({ id: keys[0] });
+  assert.equal(read(), baseline);
+  const ticket = (await preview()).ticket;
+  assert.equal((await apply({ ticket, members: ["fake/injected"] })).verified, true);
+  await apply({ ticket }, 409);
+  const expected = JSON.parse(baseline);
+  expected.groups[0].members = p.members;
+  assert.deepEqual(JSON.parse(read()), expected);
+  assert.equal((await preview()).ticket, null);
+  assert.equal(gateway.calls.length, count);
+  const replaced = JSON.parse(read());
+  replaced.providers.find((p) => p.id === "a").url = "https://replacement.invalid";
+  writeFileSync(file, JSON.stringify(replaced));
+  const afterReplacement = await preview();
+  assert.deepEqual(afterReplacement.members, ["b/short"]);
+  assert.match(afterReplacement.excluded[0].reason, /配置已变化/);
+  await request("provider/disable", { id: "b", off: true });
+  assert.equal((await request("route-groups?runId=" + runId)).recommended, null);
+  const dir = join(cfg, "provider-health-backups");
+  assert.equal(readFileSync(join(dir, fs.readdirSync(dir).find((n) => n.startsWith("providers-route-"))), "utf8"), baseline);
+});
+
+function routeFixture(t) {
+  const dir = makeConfigDir(t);
+  const file = join(dir, "providers.json");
+  const raw = JSON.stringify({ providers: [{ id: "a" }], groups: [{ id: "test", members: ["old/m"] }] });
+  writeFileSync(file, raw);
+  const state = { runId: "run", finishedAt: "today", results: [{ id: "a", models: [routeOk("m")] }] };
+  const body = { runId: state.runId, groupId: "test" };
+  const io = { ...fs };
+  const models = new Map([["a", [{ model: "m" }]]]);
+  const routes = createRouteGroups({ dir, state, busy: () => state.busy, io, loadModels: async () => models });
+  const preview = () => routes.update(body, false);
+  const apply = (ticket) => routes.update({ ...body, ticket, confirmed: true }, true);
+  return { state, file, raw, io, models, preview, apply };
+}
+
+test("路由组：新轮次、并发任务、空集、文件漂移和读取失败都不覆盖", async (t) => {
+  const { state, file, raw, models, preview, apply } = routeFixture(t);
+  const pending = apply((await preview()).ticket);
+  state.runId = "next";
+  await assert.rejects(pending, /变化/);
+  state.runId = "run";
+  const ticket = (await preview()).ticket;
+  state.busy = true;
+  await assert.rejects(apply(ticket), /补测/);
+  state.busy = false;
+  const other = (await preview()).ticket;
+  writeFileSync(file, raw + "\n");
+  await assert.rejects(apply(other), /变化/);
+  models.clear();
+  assert.equal((await preview()).ticket, null);
+  assert.equal(readFileSync(file, "utf8"), raw + "\n");
+  writeFileSync(file, JSON.stringify({ providers: [{ id: "a" }, null], groups: [{ id: "test", members: ["old/m"] }] }));
+  await assert.rejects(preview(), /配置不完整/);
+  writeFileSync(file, "{");
+  await assert.rejects(preview(), /读取/);
+  assert.equal(readFileSync(file, "utf8"), "{");
+});
+
+test("路由组：备份、替换失败保留原文，临写复核，写后核验失败不盲目回滚", async (t) => {
+  const { file, raw, io, preview, apply } = routeFixture(t);
+  const fail = () => { throw new Error("failure"); };
+  for (const [method, pattern] of [["mkdirSync", /备份/], ["renameSync", /写入失败/]]) {
+    io[method] = fail;
+    await assert.rejects(apply((await preview()).ticket), pattern);
+    assert.equal(readFileSync(file, "utf8"), raw);
+    io[method] = fs[method];
+  }
+  io.writeFileSync = (path, ...args) => {
+    writeFileSync(path, ...args);
+    if (path.endsWith(".tmp")) writeFileSync(file, raw + " ");
+  };
+  await assert.rejects(apply((await preview()).ticket), /变化/);
+  assert.equal(readFileSync(file, "utf8"), raw + " ");
+  io.writeFileSync = writeFileSync;
+  io.renameSync = (...args) => { fs.renameSync(...args); io.readFileSync = fail; };
+  await assert.rejects(apply((await preview()).ticket), /核验失败.*备份/);
+  assert.deepEqual(JSON.parse(readFileSync(file)).groups[0].members, ["a/m"]);
+});
 // ============================================================
 // 1. 单元：逐个检测相关的内部纯函数与常量
 // ============================================================

@@ -1984,6 +1984,7 @@
     lastJob = job;
     const results = Array.isArray(job.results) ? job.results : [];
     const running = !!job.running;
+    $("update-route-group").hidden = running || !job.runId || !job.finishedAt || !!job.error || !results.length;
     $("run-count").textContent = running ? "检测中" : results.length ? String(results.length) : "";
     $("run-summary").textContent = running || results.length
       ? [scopeText(job), running ? "检测中" : fmtShortDateTime(job.finishedAt)].filter(Boolean).join(" · ")
@@ -2092,7 +2093,7 @@
     return btn;
   }
 
-  function providerDialog(title, message, action, danger = false) {
+  function providerDialog(title, message, action, danger = false, onAccept = null) {
     const dialog = document.createElement("dialog");
     dialog.className = "provider-dialog";
     const heading = document.createElement("h2");
@@ -2105,7 +2106,7 @@
     footer.className = "fallback-actions";
     const cancel = miniButton("取消", () => dialog.close());
     cancel.autofocus = danger;
-    const accept = miniButton(action, () => dialog.close("accept"), danger);
+    const accept = miniButton(action, onAccept || (() => dialog.close("accept")), danger);
     accept.classList.add("accept");
     footer.append(cancel, accept);
     dialog.append(heading, note, content, footer);
@@ -2114,8 +2115,141 @@
       dialog.remove();
       resolve(dialog.returnValue === "accept");
     }, { once: true }));
-    return { dialog, content, accept, result };
+    return { dialog, content, accept, cancel, result };
   }
+
+  async function routeRequest(path, body) {
+    const options = { cache: "no-store", signal: AbortSignal.timeout(defaultTimeoutMs + 10000) };
+    if (body) Object.assign(options, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    });
+    const res = await apiFetch("api/route-groups" + path, options);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || `HTTP ${res.status}`);
+    return data;
+  }
+
+  async function openRouteGroups() {
+    if (bulkAction || starting || isRunning() || !lastJob?.runId) return;
+    const { runId, finishedAt } = lastJob;
+    const { dialog, content, accept, cancel } = providerDialog("更新路由组",
+      `${fmtShortDateTime(finishedAt)} · 使用本轮全部通过且仍启用的模型，不受列表筛选和勾选影响。`,
+      "确认覆盖成员", true, submit);
+    dialog.classList.add("route-dialog");
+    const search = document.createElement("input");
+    search.type = "search";
+    search.placeholder = "搜索组名、ID 或别名";
+    search.setAttribute("aria-label", search.placeholder);
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", "目标路由组");
+    const hint = document.createElement("p");
+    hint.textContent = "仅列出已保存的可编辑组。自动发现的组请先在 Magpie 中定制并保存。";
+    const status = document.createElement("div");
+    status.setAttribute("role", "status");
+    status.textContent = "正在读取路由组…";
+    const diff = document.createElement("div");
+    diff.className = "route-diff";
+    const warning = document.createElement("label");
+    const agree = document.createElement("input");
+    agree.type = "checkbox";
+    warning.append(agree, "我已核对目标组，未在本次通过名单中的旧成员也会移除。");
+    content.append(search, select, hint, status, diff, warning);
+    search.disabled = select.disabled = accept.disabled = warning.hidden = true;
+    let preview = null, sequence = 0, submitting = false;
+    dialog.addEventListener("cancel", (event) => { if (submitting) event.preventDefault(); });
+    dialog.showModal();
+
+    function section(label, items) {
+      const title = document.createElement("strong");
+      title.textContent = `${label} ${items.length}`;
+      diff.append(title);
+      for (const { id, name, reason } of items) {
+        const line = document.createElement("div");
+        line.textContent = [name, id, reason].filter(Boolean).join(" · ");
+        diff.append(line);
+      }
+    }
+    async function refresh() {
+      const current = ++sequence;
+      preview = null;
+      warning.hidden = accept.disabled = true;
+      agree.checked = false;
+      diff.replaceChildren();
+      diff.scrollTop = 0;
+      const groupId = select.value;
+      if (!groupId) {
+        status.textContent = select.disabled ? "没有匹配的路由组" : "请选择目标组查看差异。";
+        return;
+      }
+      status.textContent = "正在核对已启用的供应商和模型…";
+      try {
+        const data = await routeRequest("/preview", { runId, groupId });
+        if (current !== sequence || !dialog.open) return;
+        status.textContent = `${data.name}（${data.groupId}） · 策略 ${data.routing} · 更新后 ${data.members.length} 个成员`;
+        section("保留", data.kept);
+        section("新增", data.added);
+        section("移除", data.removed);
+        if (data.excluded.length) section("通过但已排除", data.excluded);
+        if (data.blocked) status.textContent += " · " + data.blocked;
+        else if (data.ticket && data.groupId === groupId) {
+          preview = data;
+          warning.hidden = false;
+        }
+      } catch (error) {
+        if (current === sequence) status.textContent = error.message;
+      }
+    }
+    async function submit() {
+      if (submitting || !preview || !agree.checked || preview.groupId !== select.value) return;
+      if (lastJob?.runId !== runId || isRunning() || starting || bulkAction) {
+        status.textContent = "当前检测已变化，请关闭后重新预览。";
+        accept.disabled = warning.hidden = true;
+        preview = null;
+        return;
+      }
+      const { groupId, ticket } = preview;
+      preview = null;
+      submitting = cancel.disabled = accept.disabled = search.disabled = select.disabled = agree.disabled = true;
+      status.textContent = "正在重新核对并写入…";
+      try {
+        const data = await routeRequest("/apply", { runId, groupId, ticket, confirmed: true });
+        if (data.verified !== true || data.groupId !== groupId) throw new Error("未收到核验结果");
+        status.textContent = `已更新并核验 ${groupId}，共 ${data.count} 个成员。`;
+      } catch (error) {
+        status.textContent = `${error.message} 请核对当前组后再操作。`;
+      } finally {
+        submitting = cancel.disabled = false;
+        cancel.textContent = "关闭";
+        accept.hidden = warning.hidden = true;
+        cancel.focus();
+      }
+    }
+    agree.addEventListener("change", () => { accept.disabled = !preview || !agree.checked; });
+    select.addEventListener("change", refresh);
+    try {
+      const { groups, recommended } = await routeRequest("?runId=" + encodeURIComponent(runId));
+      if (!dialog.open) return;
+      search.disabled = !groups.length;
+      const normalize = (s) => s.toLowerCase().replace(/v(?=\d)/g, "").replace(/[\s._:/-]/g, "");
+      function filter(initial) {
+        const terms = search.value.trim().split(/\s+/).map(normalize);
+        const matches = groups.filter((g) => terms.every((term) => [g.name, g.id, ...g.aliases].some((s) => normalize(s).includes(term))));
+        select.replaceChildren(new Option(matches.length ? "请选择目标组" : "无匹配组", ""));
+        for (const g of matches) {
+          const reason = g.id === recommended ? `推荐 · ${g.reason} · ` : "";
+          select.append(new Option(`${reason}${g.name}（${g.id}）`, g.id));
+        }
+        select.disabled = !matches.length;
+        if (initial && recommended) select.value = recommended;
+        refresh();
+      }
+      search.addEventListener("input", () => filter(false));
+      filter(true);
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  }
+  $("update-route-group").addEventListener("click", openRouteGroups);
 
   async function chooseFallbackModels(id, name) {
     const { dialog, content, accept, result } = providerDialog("选择检测模型 · " + (name || id),

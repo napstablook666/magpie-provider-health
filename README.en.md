@@ -86,6 +86,12 @@ This repository is an enhanced fork of [Qiqi-Cici/magpie-provider-health](https:
 
 - **Grouped per provider**: a single-model provider shows the model name and its protocol badge; a multi-model provider shows `N 个模型 · M 可用`, rolls up to Usable, Partial, or the first model's status when everything fails.
 - **Bulk management**: select individual rows or all current results to copy IDs, enable, disable or remove providers. Bulk enable/disable requires a second click. Single and bulk removals list names and IDs for confirmation. A new search or filter clears the pending confirmation and deselects hidden rows.
+- **Update routing group**: check one series across providers, disable or remove unwanted providers, then open **更新路由组** in the current results. Use the recommendation or search by name, ID or alias. Only saved groups are editable, including customized `auto-` groups. Customize a discovered group in Magpie first.
+
+  The preview uses all still-enabled, gateway-visible passes from the latest completed manual run, regardless of selection or filtering. It deduplicates exact provider/model pairs, retains the order of existing matches and appends new ones in run order. Versions and tiers such as Flash and Pro inform recommendations; aliases never replace actual IDs. Review the target, strategy, kept, added, removed and excluded entries. **Every old member outside the eligible set will be removed**, including untested entries, patterns and subgroups. Check the acknowledgment and confirm to replace only the target's `members` in `providers.json`.
+
+  The service rechecks configuration and gateway visibility without probing again. Empty, unchanged, stale or busy updates do not write. If read-back fails, inspect the file and backup before retrying. History, rechecks, automatic checks and runs before a service restart cannot update groups. No detection triggers an update automatically.
+
 - **Expandable layers**: provider row → model sub-row (model name + protocol badge | status | latency | detail) → that model's attempt panel (index, protocol, HTTP status code, status pill, latency, detail).
 - **Clickable summary cards**: the five cards at the top (providers / usable / partial / failing / disabled · no models) double as a status filter — press "Failing" to show only failing rows, press it again (or press "Providers") to go back to all. The numbers always count the whole run.
 - **Fuzzy search**: matches the provider name, the provider id and model names; space-separated keywords are AND-ed, matching is case-insensitive, a substring hit wins and otherwise a subsequence match is used (`dsv4` finds `deepseek-v4.1-flash`), and matched characters are highlighted. Search stacks with the status filter.
@@ -334,7 +340,7 @@ Restart the plugin host (or toggle the plugin off and on in magpie) for a new po
 - The page service binds to `127.0.0.1` only and accepts requests whose `Host` is `127.0.0.1` or `localhost` (DNS rebinding protection).
 - Cross-origin access is granted only to magpie's sandboxed page (opaque origin `Origin: null`) and the service's own origin; other website origins are rejected (allowed methods: `GET`, `POST`, `PUT`, `DELETE`, `OPTIONS`).
 - **Dashboard and local configuration**: `/api/providers` omits key fields and `baseAPI`. The plugin reads `providers.json` locally. For automatic checks and rechecks, it looks for a configured `key` or `keys` and a protocol endpoint to decide whether to stream through the gateway.
-- **Full backups may contain API keys and account credentials.** In the config directory, `provider-health-backups/` holds copies made before enabling, disabling or removing providers or clearing model picks. `provider-auto-backups/` holds copies made when automatic checks and provider rechecks start. Both copy `providers.json` without redaction. Restrict access to both directories as you would the original file. Keep them out of version control, support tickets and shared logs. Deleting check records does not delete these backups.
+- **Full backups may contain API keys and account credentials.** In the config directory, `provider-health-backups/` holds copies made before enabling, disabling or removing providers, clearing model picks or updating routing groups. `provider-auto-backups/` holds copies made when automatic checks and provider rechecks start. Both copy `providers.json` without redaction. Restrict access to both directories as you would the original file. Keep them out of version control, support tickets and shared logs. Deleting check records does not delete these backups.
 - Manual check records are written to `provider-health-history.json` in magpie's config directory (at most 50 records). They store only the granularity, the per-model timeout, the hand-picked model keys, the model scope, provider id / name, status, tested model and model details (model name / status / protocol that answered / latency / error summary), and the per-attempt trace (protocol / status / HTTP code / latency / error summary) — **no API keys and no request or response bodies**. The file stays on this machine and can be pruned per record, in bulk, or cleared from the page.
 - Check settings live in `provider-health-settings.json` next to the history file and only hold provider ids, hand-picked model keys (`provider/model`), the model scope, the granularity and the per-model timeout — **no API keys**; the file stays on this machine.
 - While a check is running an extra `provider-health-current.json` snapshot is written next to it (same kind of summary data, no keys and no bodies) so a host restart can finish the run off as an `interrupted` record; it is deleted as soon as the run finishes normally, and also deleted after a successful recovery or when the snapshot is corrupt, so it never lingers.
@@ -359,6 +365,9 @@ Restart the plugin host (or toggle the plugin off and on in magpie) for a new po
 | `POST` | `/api/provider/disable` | `{ id, off }`: `true` disables the provider (default); `false` enables it. |
 | `POST` | `/api/provider/remove` | `{ id, confirmed: true }` (400 without explicit confirmation): remove an ordinary provider or hide a plugin or account provider. |
 | `POST` | `/api/models/remove` | `{ confirmed: true, items: [{ providerId, modelId }] }`: remove only the specified picks, keeping the candidate catalog. Returns `removed` and `skipped`. |
+| `GET` | `/api/route-groups?runId=…` | Saved groups and recommendation for the current manual run. |
+| `POST` | `/api/route-groups/preview` | `{ runId, groupId }`: read-only diff; actionable changes include a single-use ticket valid for five minutes. |
+| `POST` | `/api/route-groups/apply` | `{ runId, groupId, ticket, confirmed: true }`: revalidate and replace members; returns `verified: true` after read-back. |
 | `GET` | `/api/history` | `{ items: [...] }`, newest first, with `source` (`manual` or `auto`); `?keys=1` returns only `{ keys: [...] }` |
 | `GET` | `/api/history/:id` | `{ record: {...} }` with manual `results` or automatic (`auto:<runId>`) `counts`, `coverage` and `providers`; `404` when missing |
 | `POST` | `/api/history/delete` | Bulk delete manual records with `{ "ids": ["…"] }`, returns `{ deleted: N, ids: [...] }` |
@@ -567,6 +576,7 @@ magpie-provider-health/
 ├─ package.json           plugin manifest (magpie.page / magpie.options, …)
 ├─ index.mjs              entry: starts the local page service
 ├─ lib/server.mjs         HTTP server, multi-protocol check engine, status classification (no deps)
+├─ lib/route-groups.mjs   Routing recommendations, member diffs and confirmed replacement
 ├─ lib/auto-magpie.mjs    provider catalog, CLI and gateway adapters
 ├─ lib/auto-runner.mjs    automatic checks, provider rechecks and saving picks
 ├─ page/                  bridge page: index.html, boot.js, icon.svg
@@ -589,7 +599,7 @@ magpie-provider-health/
 
 ### Test coverage
 
-Eight test files, 202 cases, all run with `node --test`:
+Eight test files, 207 cases, all run with `node --test`:
 
 - **Unit tests** (`test/plugin.test.mjs`) — mapping HTTP status codes and error messages to statuses; model selection priority.
 - **End-to-end** (`test/plugin.test.mjs`) — local mock gateway covering every status and result ordering.
