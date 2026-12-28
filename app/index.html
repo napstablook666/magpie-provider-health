@@ -182,15 +182,16 @@
 
     <div class="results-view" id="results-view" hidden>
     <div class="tabs" role="tablist" aria-label="视图" hidden>
-      <button id="tab-run" class="tab active" type="button" role="tab" aria-selected="true">本次结果</button>
-      <button id="tab-history" class="tab" type="button" role="tab" aria-selected="false">检测记录 (0)</button>
-      <button id="tab-auto" class="tab" type="button" role="tab" aria-selected="false">自动体检</button>
+      <button id="tab-run" class="tab active" type="button" role="tab" aria-controls="panel-run" aria-selected="true">本次结果</button>
+      <button id="tab-history" class="tab" type="button" role="tab" aria-controls="panel-history" aria-selected="false">检测记录 (0)</button>
+      <button id="tab-auto" class="tab" type="button" role="tab" aria-controls="panel-auto" aria-selected="false">自动体检</button>
     </div>
 
-    <section class="panel" id="panel-run" aria-labelledby="workspace-run">
+    <section class="panel" id="panel-run" role="tabpanel" aria-labelledby="workspace-run">
       <div class="view-heading">
         <h2>本次结果</h2>
         <span id="run-summary"></span>
+        <button id="run-cleanup" class="mini" type="button" hidden>复核与清理模型</button>
         <button id="update-route-group" class="mini" type="button" hidden>更新路由组</button>
         <button id="edit-scope" class="mini" type="button">调整检测范围</button>
       </div>
@@ -262,7 +263,7 @@
       <footer class="foot" id="foot"></footer>
     </section>
 
-    <section class="panel" id="panel-history" aria-labelledby="workspace-history" hidden>
+    <section class="panel" id="panel-history" role="tabpanel" aria-labelledby="workspace-history" hidden>
       <div id="history-list-view">
         <div class="view-heading"><h2>检测历史</h2><button id="history-refresh" type="button" class="mini">刷新记录</button></div>
         <div class="history-bar">
@@ -294,6 +295,7 @@
       <div id="history-detail-view" hidden>
         <div class="detail-head">
           <button id="history-back" class="link" type="button">← 返回检测记录</button>
+          <button id="detail-cleanup" class="mini" type="button" hidden>复核与清理模型</button>
           <button id="detail-delete" class="mini danger" type="button">删除这条记录</button>
         </div>
         <div class="detail-meta" id="detail-meta"></div>
@@ -353,7 +355,7 @@
         <div class="fallback-panel" id="fallback-panel-history" hidden></div>
       </div>
     </section>
-    <section class="panel panel-auto" id="panel-auto" aria-labelledby="workspace-auto" hidden>
+    <section class="panel panel-auto" id="panel-auto" role="tabpanel" aria-labelledby="workspace-auto" hidden>
       <iframe id="auto-frame" class="auto-frame" src="about:blank" title="自动体检" loading="lazy"></iframe>
     </section>
     </div>

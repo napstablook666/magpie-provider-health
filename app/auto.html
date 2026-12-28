@@ -4,6 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>供应商自动体检</title>
+<script>
+(() => {
+  const theme = (new URLSearchParams(location.search).get("theme") || "").toLowerCase();
+  const systemTheme = window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+  document.documentElement.dataset.theme = theme === "dark" || theme === "light" ? theme : systemTheme;
+  if (window === parent) document.documentElement.classList.add("standalone");
+  window.addEventListener("message", ({ source, data }) => {
+    if (source !== parent || data?.type !== "magpie-theme") return;
+    if (data.theme === "dark" || data.theme === "light") document.documentElement.dataset.theme = data.theme;
+  });
+})();
+</script>
 <style>
   :root {
     color-scheme: light;
@@ -203,6 +215,9 @@
     .wrap { padding: 14px 10px 30px; }
     .card-pad { padding: 14px 14px; }
   }
+  @media (max-width: 560px) and (any-pointer: coarse) {
+    .standalone .wrap { padding-inline-end: clamp(10px, 100vw - 316px, 64px); }
+  }
 </style>
 </head>
 <body>
@@ -323,12 +338,6 @@
   setInterval(reportHeight, 1500);
   const nf = new Intl.NumberFormat("zh-CN");
 
-  const params = new URLSearchParams(location.search);
-  const theme = String(params.get("theme") || "").toLowerCase();
-  const systemTheme = typeof window.matchMedia === "function" && window.matchMedia("(prefers-color-scheme: dark)").matches
-    ? "dark"
-    : "light";
-  document.documentElement.dataset.theme = theme === "dark" || theme === "light" ? theme : systemTheme;
 
   const autoFetch = (path, options) => apiFetch("api/auto/" + path, {
     cache: "no-store", signal: AbortSignal.timeout(15000), ...options,

@@ -1932,7 +1932,7 @@ test("已确认模型清理：同 ID 仅处理指定供应商，校验或备份�
 });
 
 // 直接执行页面入口和事件绑定。只替代浏览器边界，不在夹具中重写筛选、勾选或汇总逻辑。
-async function openDashboard({ state, record, settings, providers, respond } = {}) {
+async function openDashboard({ state, record, settings, providers, respond, search = "" } = {}) {
   class Element extends EventTarget {
     value = "";
     dataset = {};
@@ -2002,7 +2002,7 @@ async function openDashboard({ state, record, settings, providers, respond } = {
   runInNewContext(readFileSync(join(APP_DIR, "app.js"), "utf8"), {
     window: { addEventListener() {}, setInterval() {}, ProviderHealthApi: { apiFetch: request, readModelCatalog }, isSecureContext: true, scrollTo() {} },
     document, navigator: { clipboard: { writeText: (text) => copies.push(text) } },
-    URLSearchParams, location: { search: "" }, AbortSignal,
+    URLSearchParams, location: { search }, AbortSignal,
     setTimeout(fn) {
       const timer = { fn };
       timers.add(timer);
@@ -2195,6 +2195,92 @@ test("补测卡片只取消 A，断线重读进度，重载接回 B，结束前�
   assert.deepEqual([...requests, ...reopened.requests].filter((r) => r.body).map((r) => r.body), [
     { id: "alpha" }, { id: "beta" }, { runId: "alpha-run", action: "cancel" },
   ]);
+});
+
+test("模型复核：按手动快照隔离选择，仅提交确认项，混合协议不确定结果排除", async () => {
+  const state = { running: false, runId: "current", mode: "selected", finishedAt: new Date().toISOString(), results: [
+    { id: "alpha", name: "A", status: "model", models: [
+      { model: "family/chat", status: "model" }, { model: "family/chat", status: "model" },
+      { model: "retry", status: "model", attempts: [{ status: "model" }, { status: "rate" }] },
+      ...["network", "quota", "upstream", "timeout", "interrupted", "ok"].map((status) => ({ model: status, status })),
+    ] },
+    { id: "beta", model: "family/chat", status: "model" },
+  ] };
+  const record = _internal.buildRecord({ ...state, results: [{ id: "beta", model: "older", status: "model" }] });
+  const { $, requests, dialog, copies } = await openDashboard({ state, record, respond(path, body) {
+    if (path === "api/models/remove") return { ok: true, changed: true, removed: body.items, skipped: [] };
+  } });
+  const choose = (name) => descendants(dialog()).find((el) => el.text === name).click();
+  const posts = () => requests.filter((r) => r.path === "api/models/remove").map((r) => r.body);
+  $("run-cleanup").click();
+  const boxes = descendants(dialog()).filter((el) => el.type === "checkbox");
+  assert.equal(boxes.length, 2);
+  choose("复制名称");
+  assert.deepEqual(copies, ["A"]);
+  choose("全选");
+  choose("清空选择");
+  choose("确认清理（0）");
+  assert.equal(dialog().open, true);
+  boxes[0].checked = true;
+  boxes[0].dispatchEvent(new Event("change"));
+  choose("确认清理（1）");
+  await flush();
+  assert.deepEqual(posts(), [{ confirmed: true, items: [{ providerId: "alpha", modelId: "family/chat" }] }]);
+  $("history-tbody").children[0].children[0].click();
+  await flush();
+  $("detail-cleanup").click();
+  assert.match(dialog().textContent, /older/);
+  assert.doesNotMatch(dialog().textContent, /family\/chat/);
+  choose("全选");
+  choose("取消");
+  await flush();
+  assert.equal(posts().length, 1);
+});
+
+test("范围移除：取消不写入，列名确认后只移除目标供应商", async () => {
+  const { $, dialog, requests } = await openDashboard({ respond(path, body, data) {
+    if (path !== "api/provider/remove") return;
+    const catalog = data["api/providers"];
+    catalog.providers = catalog.providers.filter((item) => item.id !== body.id);
+    return { mode: "removed" };
+  } });
+  const remove = () => descendants($("picker-list")).find((el) => el.text === "移除").click();
+  const posts = () => requests.filter((r) => r.path === "api/provider/remove");
+  remove();
+  assert.match(dialog().textContent, /alpha/);
+  dialog().close();
+  await flush();
+  assert.equal(posts().length, 0);
+  remove();
+  descendants(dialog()).find((el) => el.text === "确认移除").click();
+  await flush();
+  assert.deepEqual(posts().map((r) => r.body), [{ id: "alpha", confirmed: true }]);
+  assert.doesNotMatch($("picker-list").textContent, /alpha/);
+  assert.match($("picker-list").textContent, /beta/);
+});
+
+test("自动页首屏和再次进入时同步主题，只接受父窗口主题且无需重载", async () => {
+  const html = readFileSync(join(APP_DIR, "auto.html"), "utf8");
+  const boot = html.split("<style>")[0].match(/<script>([\s\S]*?)<\/script>/)[1];
+  const parent = {}, dataset = {};
+  let receive;
+  runInNewContext(boot, { URLSearchParams, location: { search: "?theme=DARK" }, parent,
+    window: { addEventListener(name, cb) { if (name === "message") receive = cb; } },
+    document: { documentElement: { dataset } } });
+  assert.equal(dataset.theme, "dark");
+  const { $ } = await openDashboard({ search: "?theme=LIGHT" });
+  const frame = $("auto-frame");
+  frame.getAttribute = () => frame.src;
+  frame.contentWindow = { postMessage(data) {
+    receive({ source: {}, data });
+    assert.equal(dataset.theme, "dark");
+    receive({ source: parent, data });
+  } };
+  $("tab-auto").click();
+  assert.equal(frame.src, "auto.html?theme=light");
+  $("tab-run").click();
+  $("tab-auto").click();
+  assert.equal(dataset.theme, "light");
 });
 
 test("结果管理：筛选撤销隐藏选择与旧确认，操作仅限可见 ID，移除或隐藏不改写本轮和历史快照", async () => {

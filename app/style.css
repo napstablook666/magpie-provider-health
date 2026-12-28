@@ -504,6 +504,7 @@ h1 {
 .view-heading { margin-bottom: var(--sp-4); color: var(--muted); }
 .view-heading h2 { font-size: var(--fs-lg); color: var(--fg); margin: 0; }
 .view-heading button, .settings-reset { margin-left: auto; }
+.view-heading button + button { margin-left: 0; }
 .workspace-link { display: flex; align-items: center; gap: 10px; }
 .workspace-link svg { flex: none; width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
 .workspace-link.active svg { color: var(--accent); }
@@ -511,7 +512,7 @@ h1 {
 .nav-count:empty { display: none; }
 .picker-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(202px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(254px, 100%), 1fr));
   gap: var(--sp-2);
   max-height: 332px;
   overflow-y: auto;
@@ -537,6 +538,9 @@ h1 {
 }
 .picker-list::-webkit-scrollbar-track { background: transparent; }
 
+.provider-entry { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.provider-entry .pchip { flex: 1; }
+.provider-entry .mini { flex: none; padding-inline: 6px; min-height: 32px; }
 .pchip {
   display: inline-flex;
   align-items: center;
@@ -1282,6 +1286,8 @@ tr.model-row td.spacer { padding: 0; }
   white-space: nowrap;
   border: 1px solid transparent;
 }
+.result-tbl td.c-status { white-space: normal; overflow: visible; text-overflow: clip; }
+.result-tbl td.c-status .pill { white-space: normal; line-height: 1.35; overflow-wrap: anywhere; }
 .pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
 .pill.small { font-size: var(--fs-2xs); padding: 1px 8px 1px 7px; gap: 5px; }
 .pill.small::before { width: 5px; height: 5px; }
@@ -1735,6 +1741,11 @@ mark.hit {
   .modebar { padding: 0; }
 }
 
+@media (max-width: 560px) and (any-pointer: coarse) {
+  /* 预留悬浮工具空间，同时给工作区保留至少约 300px。 */
+  main.wrap { padding-inline-end: clamp(10px, 100vw - 316px, 64px); }
+  .provider-entry .mini { min-height: 44px; }
+}
 /* ---- 减少动效 ---- */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -1798,6 +1809,9 @@ mark.hit {
 .route-diff > div { padding: 3px 0; white-space: pre-wrap; }
 .route-dialog label { cursor: pointer; }
 .route-dialog input[type=checkbox] { accent-color: var(--bad); vertical-align: middle; margin-right: 6px; }
+.cleanup-dialog { width: min(640px, 94vw); }
+.cleanup-dialog label { flex: 1; min-width: 0; }
+.cleanup-dialog .mini + .mini { margin-left: 6px; }
 .provider-options { max-height: 42vh; overflow: auto; margin-top: 10px; overscroll-behavior: contain; }
 .provider-options label:not([hidden]), .provider-options > div {
   display: flex; gap: 8px; align-items: center; padding: 7px; overflow-wrap: anywhere;
@@ -1847,6 +1861,9 @@ td.detail.has-fallback { white-space: normal; overflow: visible; }
   vertical-align: middle;
 }
 .name .copyable { cursor: pointer; border-radius: var(--r-sm); }
+.name .copyable::before { content: "⧉"; margin-right: 4px; color: var(--muted); }
+.name .copyable[data-copy-state]::before { content: attr(data-copy-state); color: var(--accent); }
+.name .copyable[data-copy-state="复制失败"]::before { color: var(--bad); }
 .name .copyable:hover { color: var(--accent); text-decoration: underline dotted; }
 .name .copyable:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .row-manage { margin-top: 6px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }

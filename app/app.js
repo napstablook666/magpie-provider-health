@@ -2,7 +2,7 @@
   const { apiFetch, readModelCatalog } = window.ProviderHealthApi;
   // ---- 主题 ----
   const params = new URLSearchParams(location.search);
-  const themeParam = params.get("theme");
+  const themeParam = (params.get("theme") || "").toLowerCase();
   if (themeParam === "light" || themeParam === "dark") {
     document.documentElement.dataset.theme = themeParam;
   } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
@@ -1135,7 +1135,14 @@
       count.textContent = p.off ? "已停用" : p.modelCount == null ? "未知" : p.modelCount + " 模型";
       label.title = p.name + " · " + p.id;
       label.append(box, info, count);
-      frag.appendChild(label);
+      const entry = document.createElement("div");
+      entry.className = "provider-entry";
+      const remove = miniButton("移除", () => onResultRemoveClick(p.id, remove, true), true);
+      remove.dataset.label = "移除";
+      remove.setAttribute("aria-label", `移除供应商 ${p.name || p.id}（${p.id}）`);
+      remove.disabled = running || forced;
+      entry.append(label, remove);
+      frag.appendChild(entry);
     }
     pickerList.replaceChildren(frag);
 
@@ -1686,7 +1693,7 @@
     const running = typeof runningArg === "boolean" ? runningArg : isRunning();
     const forced = modelsOverrideProviders();
     pickerList.classList.toggle("muted", forced);
-    for (const box of pickerList.querySelectorAll("input[type=checkbox]")) {
+    for (const box of pickerList.querySelectorAll("input[type=checkbox], .provider-entry button")) {
       box.disabled = running || forced;
     }
     $("scope-warning").hidden = !forced;
@@ -1819,7 +1826,7 @@
     runBtn.classList.remove("busy");
     if (bulkAction) {
       runBtn.disabled = true;
-      runBtn.textContent = "正在" + bulkAction + "供应商…";
+      runBtn.textContent = bulkAction === "清理" ? "正在清理模型…" : "正在" + bulkAction + "供应商…";
       return;
     }
     if (!providers.length || refreshingModels) {
@@ -1985,6 +1992,7 @@
     const results = Array.isArray(job.results) ? job.results : [];
     const running = !!job.running;
     $("update-route-group").hidden = running || !job.runId || !job.finishedAt || !!job.error || !results.length;
+    $("run-cleanup").hidden = running || !job.finishedAt || !!job.error || !results.length;
     $("run-count").textContent = running ? "检测中" : results.length ? String(results.length) : "";
     $("run-summary").textContent = running || results.length
       ? [scopeText(job), running ? "检测中" : fmtShortDateTime(job.finishedAt)].filter(Boolean).join(" · ")
@@ -2250,6 +2258,100 @@
     }
   }
   $("update-route-group").addEventListener("click", openRouteGroups);
+
+  // 仅供人工复核。一次模型探测可能换协议重试，不能只看第一次失败。
+  const reviewStatuses = new Set(["auth", "region", "risk", "model", "bad", "empty"]);
+  function cleanupCandidates(record) {
+    const items = new Map();
+    const excluded = new Set();
+    for (const row of record.results) {
+      if (!knownIds.has(row.id)) continue;
+      const models = row.models?.length ? row.models : [row];
+      for (const model of models) {
+        if (!model?.model) continue;
+        const key = JSON.stringify([row.id, model.model]);
+        if (!reviewStatuses.has(model.status) || model.attempts?.some((a) => !reviewStatuses.has(a.status))) {
+          excluded.add(key);
+          items.delete(key);
+        } else if (!excluded.has(key)) {
+          items.set(key, { providerId: row.id, name: row.name || row.id, modelId: model.model, status: model.status });
+        }
+      }
+    }
+    return [...items.values()];
+  }
+
+  async function openCleanup(history) {
+    const record = history ? detailRecord : lastJob;
+    if (starting || bulkAction || isRunning() || !record?.finishedAt || record.error || record.source === "auto") return;
+    const candidates = cleanupCandidates(record);
+    const { dialog, content, accept, result } = providerDialog(
+      history ? "从历史记录复核模型" : "复核本次检测的模型",
+      `${fmtShortDateTime(record.finishedAt)} · ${candidates.length} 项待复核（不受列表筛选影响）。检测异常可能是暂时的。请确认所选模型已失效，清理会先备份，再从当前配置取消勾选，保留目录和检测记录。`,
+      "确认清理", true);
+    dialog.classList.add("cleanup-dialog");
+    const list = document.createElement("div");
+    list.className = "provider-options";
+    const boxes = candidates.map(({ providerId, name, modelId, status }) => {
+      const option = document.createElement("div");
+      const label = document.createElement("label");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.addEventListener("change", sync);
+      label.append(box, document.createTextNode(`${name}（${providerId}） / ${modelId} · ${statusLabel(status)}`));
+      const copy = miniButton("复制名称", async () => {
+        copy.textContent = await copyText(name) ? "已复制" : "复制失败";
+      });
+      option.append(label, copy);
+      list.appendChild(option);
+      return box;
+    });
+    function sync() {
+      const count = boxes.filter((box) => box.checked).length;
+      accept.disabled = !count || count > 2000;
+      accept.textContent = count > 2000 ? "一次最多清理 2000 项" : `确认清理（${count}）`;
+    }
+    function selectAll(checked) {
+      for (const box of boxes) box.checked = checked;
+      sync();
+    }
+    if (boxes.length) content.append(miniButton("全选", () => selectAll(true)), miniButton("清空选择", () => selectAll(false)), list);
+    else content.textContent = "没有可清理的模型。限流、配额、网络、超时和上游故障等不确定结果已排除。";
+    sync();
+    dialog.showModal();
+    if (!await result) return;
+    const items = candidates.filter((_, i) => boxes[i].checked).map(({ providerId, modelId }) => ({ providerId, modelId }));
+    const stale = history ? record !== detailRecord : record.runId !== lastJob?.runId || record.finishedAt !== lastJob?.finishedAt;
+    if (stale || starting || bulkAction || isRunning() || items.some((item) => !knownIds.has(item.providerId))) {
+      showToast("检测或供应商列表已变化，请重新复核", true);
+      return;
+    }
+    bulkAction = "清理";
+    $("run-cleanup").disabled = $("detail-cleanup").disabled = true;
+    syncRunButton();
+    try {
+      const res = await apiFetch("api/models/remove", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ confirmed: true, items }), signal: AbortSignal.timeout(15000),
+      });
+      const body = await res.json();
+      if (!res.ok || !body.ok) throw new Error(body.message || `HTTP ${res.status}`);
+      showToast(`已清理 ${body.removed.length} 个模型，跳过 ${body.skipped.length} 个`);
+      if (body.changed) {
+        await refreshProviders();
+        loadModelCatalog();
+      }
+    } catch (error) {
+      showToast("清理未确认：" + errText(error), true);
+    } finally {
+      bulkAction = "";
+      $("run-cleanup").disabled = $("detail-cleanup").disabled = false;
+      syncRunButton();
+      refreshRunView();
+    }
+  }
+  $("run-cleanup").addEventListener("click", () => openCleanup(false));
+  $("detail-cleanup").addEventListener("click", () => openCleanup(true));
 
   async function chooseFallbackModels(id, name) {
     const { dialog, content, accept, result } = providerDialog("选择检测模型 · " + (name || id),
@@ -2558,10 +2660,16 @@
     el.classList.add("copyable");
     el.title = "点击复制" + kind;
     el.setAttribute("role", "button");
+    el.setAttribute("aria-label", `复制${kind}：${text}`);
     el.tabIndex = 0;
     const trigger = async (e) => {
       if (e) e.stopPropagation();
+      if (el.dataset.copyState === "复制中…") return;
+      el.dataset.copyState = "复制中…";
       const ok = await copyText(text);
+      el.dataset.copyState = ok ? "已复制" : "复制失败";
+      clearTimeout(el.copyTimer);
+      el.copyTimer = setTimeout(() => { delete el.dataset.copyState; }, 2400);
       showToast(ok ? "已复制" + kind + "：" + text : "复制失败，请手动选择复制", !ok);
     };
     el.addEventListener("click", trigger);
@@ -2606,7 +2714,7 @@
     resultBulkRemove.dataset.label = "移除所选 (" + count + ")";
     resultBulkDisable.dataset.label = (targetOff ? "禁用所选 (" : "启用所选 (") + count + ")";
     resultBulkRemove.textContent = bulkAction === "移除" ? "移除中…" : resultBulkRemove.dataset.label;
-    resultBulkDisable.textContent = bulkAction && bulkAction !== "移除" ? bulkAction + "中…" : resultBulkDisable.dataset.label;
+    resultBulkDisable.textContent = bulkAction === "启用" || bulkAction === "禁用" ? bulkAction + "中…" : resultBulkDisable.dataset.label;
   }
 
   async function setProvidersOff(ids, off) {
@@ -2746,9 +2854,10 @@
     return { removed, failed };
   }
 
-  async function onResultRemoveClick(providerId, btn) {
-    if (!await confirmProviderRemoval([providerId])) return;
-    if (!lastRunShown.some((row) => row.id === providerId)) return;
+  async function onResultRemoveClick(providerId, btn, fromPicker = false) {
+    if (bulkAction || starting || isRunning() || !await confirmProviderRemoval([providerId])) return;
+    if (fromPicker ? modelsOverrideProviders() || !filteredProviders().some((p) => p.id === providerId)
+                   : !lastRunShown.some((row) => row.id === providerId)) return;
     btn.disabled = true;
     btn.textContent = "移除中…";
     const out = await removeProviders([providerId]);
@@ -3280,9 +3389,14 @@
     panelAuto.hidden = !isAuto;
     activateWorkspaceView(activeTab);
     if (isHist) loadHistory();
-    if (isAuto && (!autoFrame.getAttribute("src") || autoFrame.getAttribute("src") === "about:blank")) {
+    if (isAuto) {
       const theme = document.documentElement.dataset.theme === "light" ? "light" : "dark";
-      autoFrame.src = "auto.html?theme=" + encodeURIComponent(theme);
+      if (!autoFrame.getAttribute("src") || autoFrame.getAttribute("src") === "about:blank") {
+        autoFrame.src = "auto.html?theme=" + theme;
+      } else {
+        // 切回自动页时同步主题，不重载 iframe，以保留尚未保存的设置。
+        autoFrame.contentWindow?.postMessage({ type: "magpie-theme", theme }, "*");
+      }
     }
   }
 
@@ -3697,6 +3811,7 @@
     container.replaceChildren();
     container.hidden = !auto;
     detailDelete.hidden = auto;
+    $("detail-cleanup").hidden = auto || !record.finishedAt || !!record.error || !record.results?.length;
     fallbackPanelHistory.hidden = auto || !fallbackJobs.size;
     detailMeta.append(historySource(record));
     addMeta("状态", runStatus(record), true);

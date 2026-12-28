@@ -86,6 +86,7 @@ This repository is an enhanced fork of [Qiqi-Cici/magpie-provider-health](https:
 
 - **Grouped per provider**: a single-model provider shows the model name and its protocol badge; a multi-model provider shows `N 个模型 · M 可用`, rolls up to Usable, Partial, or the first model's status when everything fails.
 - **Bulk management**: select individual rows or all current results to copy IDs, enable, disable or remove providers. Bulk enable/disable requires a second click. Single and bulk removals list names and IDs for confirmation. A new search or filter clears the pending confirmation and deselects hidden rows.
+- **Review and clear model picks**: open **复核与清理模型** from the latest manual results or one manual history entry. The review covers that run regardless of list filters. Confirming clears only the selected provider/model pairs from current picks, leaving the catalog and history intact. Uncertain outcomes such as rate limits, quota issues, network errors, timeouts and upstream failures are excluded. Removing a whole provider from the scope picker requires separate confirmation.
 - **Update routing group**: check one series across providers, disable or remove unwanted providers, then open **更新路由组** in the current results. Use the recommendation or search by name, ID or alias. Only saved groups are editable, including customized `auto-` groups. Customize a discovered group in Magpie first.
 
   The preview uses all still-enabled, gateway-visible passes from the latest completed manual run, regardless of selection or filtering. It deduplicates exact provider/model pairs, retains the order of existing matches and appends new ones in run order. Recommendations distinguish versions and tiers such as Flash, Flash Lite and Pro. Choose a group manually when there is no clear match; aliases never replace actual IDs. Review the target, strategy, kept, added, removed and excluded entries. **Every old member outside the eligible set will be removed**, including untested entries, patterns and subgroups. Check the acknowledgment and confirm to replace only the target's `members` in `providers.json`.
@@ -599,7 +600,7 @@ magpie-provider-health/
 
 ### Test coverage
 
-Eight test files, 209 cases, all run with `node --test`:
+Eight test files, 212 cases, all run with `node --test`:
 
 - **Unit tests** (`test/plugin.test.mjs`) — mapping HTTP status codes and error messages to statuses; model selection priority.
 - **End-to-end** (`test/plugin.test.mjs`) — local mock gateway covering every status and result ordering.
