@@ -88,9 +88,9 @@ This repository is an enhanced fork of [Qiqi-Cici/magpie-provider-health](https:
 - **Bulk management**: select individual rows or all current results to copy IDs, enable, disable or remove providers. Bulk enable/disable requires a second click. Single and bulk removals list names and IDs for confirmation. A new search or filter clears the pending confirmation and deselects hidden rows.
 - **Update routing group**: check one series across providers, disable or remove unwanted providers, then open **更新路由组** in the current results. Use the recommendation or search by name, ID or alias. Only saved groups are editable, including customized `auto-` groups. Customize a discovered group in Magpie first.
 
-  The preview uses all still-enabled, gateway-visible passes from the latest completed manual run, regardless of selection or filtering. It deduplicates exact provider/model pairs, retains the order of existing matches and appends new ones in run order. Versions and tiers such as Flash and Pro inform recommendations; aliases never replace actual IDs. Review the target, strategy, kept, added, removed and excluded entries. **Every old member outside the eligible set will be removed**, including untested entries, patterns and subgroups. Check the acknowledgment and confirm to replace only the target's `members` in `providers.json`.
+  The preview uses all still-enabled, gateway-visible passes from the latest completed manual run, regardless of selection or filtering. It deduplicates exact provider/model pairs, retains the order of existing matches and appends new ones in run order. Recommendations distinguish versions and tiers such as Flash, Flash Lite and Pro. Choose a group manually when there is no clear match; aliases never replace actual IDs. Review the target, strategy, kept, added, removed and excluded entries. **Every old member outside the eligible set will be removed**, including untested entries, patterns and subgroups. Check the acknowledgment and confirm to replace only the target's `members` in `providers.json`.
 
-  The service rechecks configuration and gateway visibility without probing again. Empty, unchanged, stale or busy updates do not write. If read-back fails, inspect the file and backup before retrying. History, rechecks, automatic checks and runs before a service restart cannot update groups. No detection triggers an update automatically.
+  Preview and confirmation both recheck configuration and gateway visibility without probing again. Partial catalogs (such as HTTP 206 or a next-page marker) and stream errors block the update to avoid removing valid members. Empty, unchanged, stale or busy updates do not write. If read-back fails, inspect the file and backup before retrying. History, rechecks, automatic checks and runs before a service restart cannot update groups. No detection triggers an update automatically.
 
 - **Expandable layers**: provider row → model sub-row (model name + protocol badge | status | latency | detail) → that model's attempt panel (index, protocol, HTTP status code, status pill, latency, detail).
 - **Clickable summary cards**: the five cards at the top (providers / usable / partial / failing / disabled · no models) double as a status filter — press "Failing" to show only failing rows, press it again (or press "Providers") to go back to all. The numbers always count the whole run.
@@ -599,7 +599,7 @@ magpie-provider-health/
 
 ### Test coverage
 
-Eight test files, 207 cases, all run with `node --test`:
+Eight test files, 209 cases, all run with `node --test`:
 
 - **Unit tests** (`test/plugin.test.mjs`) — mapping HTTP status codes and error messages to statuses; model selection priority.
 - **End-to-end** (`test/plugin.test.mjs`) — local mock gateway covering every status and result ordering.

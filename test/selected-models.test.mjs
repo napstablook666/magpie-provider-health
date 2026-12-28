@@ -323,6 +323,85 @@ test("路由组：隔离网关手动检测，禁用、移除和取消勾选后�
   assert.equal(readFileSync(join(dir, fs.readdirSync(dir).find((n) => n.startsWith("providers-route-"))), "utf8"), baseline);
 });
 
+test("路由组：显示标签保留括号和斜杠后的档位，复合档位不可混选", () => {
+  for (const [model, wrong, right] of [
+    ["deepseek-v4.1-flash", "DeepSeek V4.1 (Pro)", "DeepSeek V4.1 (Flash)"],
+    ["deepseek-v4.1-flash", "DeepSeek 4.1 / Pro", "DeepSeek 4.1 / Flash"],
+    ["deepseek-v4.1-flash", "DeepSeek V4.1 Flash Lite", "DeepSeek V4.1 Flash"],
+    ["gemini-2.5-flash-lite", "gemini-2.5-flash", "Gemini 2.5 Flash (Lite)"],
+    ["gemini-2.5-flash", "Gemini 2.5 Flash/Lite", "Gemini 2.5 Flash"],
+  ]) {
+    const tested = [`p0/vendor/${model}`];
+    const good = { id: "correct", name: right, members: [] };
+    for (const members of [[], tested]) {
+      const bad = { id: "pool", name: wrong, members };
+      assert.equal(rankGroups([bad], tested).recommended, null, wrong);
+      assert.equal(rankGroups([bad, good], tested).recommended, good.id, right);
+    }
+  }
+  const tested = ["p0/deepseek-v4.1-flash"];
+  assert.equal(rankGroups([{ id: "pool", name: "DeepSeek V4.1 (Pro)", members: tested }], tested).recommended, null);
+  assert.equal(rankGroups([{ id: "pool", name: "DeepSeek V4.1 / Flash / Pro", members: tested }], tested).recommended, null);
+  assert.equal(rankGroups([{ id: "deepseek-v4.1-flash", name: "DeepSeek (Pro)", members: tested }], tested).recommended, null);
+});
+
+test("路由组：部分目录、嵌套分页和流式错误在预览及提交均拒写，普通取模仍兼容", async (t) => {
+  const dir = makeConfigDir(t);
+  const file = join(dir, "providers.json");
+  const providers = [{ id: "a" }, { id: "b" }];
+  const raw = JSON.stringify({ providers, groups: [{ id: "pool", members: ["b/flash"] }] });
+  writeFileSync(file, raw);
+  const body = { runId: "run", groupId: "pool" };
+  const results = providers.map(({ id }) => ({ id, models: [routeOk("flash")] }));
+  const data = [{ id: "a/flash" }];
+  const full = { result: { data: [...data, { id: "b/flash" }], has_more: false } };
+  const stream = (chunk) => `data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`;
+  let reply;
+  const gateway = http.createServer((req, res) => {
+    const { status = 200, headers, payload } = reply;
+    res.writeHead(status, { "content-type": "application/json", ...headers });
+    res.end(typeof payload === "string" ? payload : JSON.stringify(payload));
+  });
+  await new Promise((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise((resolve) => gateway.close(resolve)));
+  const base = `http://127.0.0.1:${gateway.address().port}`;
+  const routes = createRouteGroups({ dir, state: { runId: body.runId, finishedAt: "today", results },
+    busy: () => false, loadModels: () => _internal.fetchModels(base, 3000, true) });
+  for (const partial of [
+    { status: 206, headers: { "content-range": "items 0-0/2" }, payload: { data } },
+    { status: 206, payload: { data } },
+    { headers: { "content-range": "items 0-0/2" }, payload: { data } },
+    { headers: { link: '</v1/models?page=2>; rel="next"' }, payload: { data } },
+    { payload: { data, has_more: true } },
+    { payload: { result: { data, has_more: true } } },
+    { payload: { result: { models: data, error: "partial" } } },
+    { payload: { data: { models: data, next_page_token: "more" } } },
+    { payload: { data, pagination: { total: 2 } } },
+    { payload: { data, meta: { page: 2, has_more: false } } },
+    { headers: { "content-type": "text/event-stream" }, payload: stream({ type: "error", data }) },
+    { headers: { "content-type": "text/event-stream" }, payload: stream({ data, has_more: true }) },
+    { headers: { "content-type": "text/event-stream" }, payload: `event: error\n${stream({ data })}` },
+    { headers: { "content-type": "application/x-ndjson" }, payload: JSON.stringify({ result: { data, nextPageToken: "next" } }) },
+    { headers: { "content-type": "text/event-stream" }, payload: `data: ${JSON.stringify({ data })}\n\n${stream({ data: { models: [], error: true } })}` },
+  ]) {
+    reply = partial;
+    assert.ok((await _internal.fetchModels(base)).has("a"));
+    await assert.rejects(routes.update(body, false), { statusCode: 502 });
+    reply = { payload: full };
+    const preview = await routes.update(body, false);
+    assert.deepEqual(preview.members, ["b/flash", "a/flash"]);
+    assert.ok(preview.ticket);
+    reply = partial;
+    await assert.rejects(routes.update({ ...body, ticket: preview.ticket, confirmed: true }, true), { statusCode: 502 });
+    assert.equal(readFileSync(file, "utf8"), raw);
+    assert.equal(fs.existsSync(join(dir, "provider-health-backups")), false);
+  }
+  reply = { headers: { "content-type": "text/event-stream" }, payload: stream(full) };
+  const { ticket } = await routes.update(body, false);
+  assert.equal((await routes.update({ ...body, ticket, confirmed: true }, true)).verified, true);
+  assert.deepEqual(JSON.parse(readFileSync(file)).groups[0].members, ["b/flash", "a/flash"]);
+});
+
 function routeFixture(t) {
   const dir = makeConfigDir(t);
   const file = join(dir, "providers.json");
