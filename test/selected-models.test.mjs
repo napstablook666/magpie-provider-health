@@ -323,7 +323,7 @@ test("路由组：隔离网关手动检测，禁用、移除和取消勾选后�
   assert.equal(readFileSync(join(dir, fs.readdirSync(dir).find((n) => n.startsWith("providers-route-"))), "utf8"), baseline);
 });
 
-test("路由组：显示标签保留括号和斜杠后的档位，复合档位不可混选", () => {
+test("路由组：长短别名和组标签统一判断档位，括号、斜杠与复合档位不混选", () => {
   for (const [model, wrong, right] of [
     ["deepseek-v4.1-flash", "DeepSeek V4.1 (Pro)", "DeepSeek V4.1 (Flash)"],
     ["deepseek-v4.1-flash", "DeepSeek 4.1 / Pro", "DeepSeek 4.1 / Flash"],
@@ -343,6 +343,26 @@ test("路由组：显示标签保留括号和斜杠后的档位，复合档位�
   assert.equal(rankGroups([{ id: "pool", name: "DeepSeek V4.1 (Pro)", members: tested }], tested).recommended, null);
   assert.equal(rankGroups([{ id: "pool", name: "DeepSeek V4.1 / Flash / Pro", members: tested }], tested).recommended, null);
   assert.equal(rankGroups([{ id: "deepseek-v4.1-flash", name: "DeepSeek (Pro)", members: tested }], tested).recommended, null);
+
+  // 只剩短别名时，档位能否决错误组，但不能据此猜版本。命中旧成员也不能压过档位冲突。
+  for (const [tier, other] of [["flash", "pro"], ["pro", "flash"], ["flash-lite", "flash"], ["flash", "flash-lite"]]) {
+    const short = [`a/deepseek-${tier}`, `b/vendor/deepseek-${tier}`];
+    const long = `a/deepseek-v4.1-${tier}`;
+    const right = { id: `auto-deepseek-v4-1-${tier}`, name: `DeepSeek V4.1 ${tier}`, members: [] };
+    const wrong = { id: `auto-deepseek-v4-1-${other}`, name: `DeepSeek V4.1 ${other}`, members: [short[0]] };
+    const groups = [right, wrong];
+    assert.equal(rankGroups(groups, short).recommended, null, tier);
+    assert.equal(rankGroups(groups, [long, `b/deepseek-${other}`]).recommended, null);
+    assert.equal(rankGroups(groups, [`b/deepseek-${other}`, long]).recommended, null);
+    assert.equal(rankGroups(groups, [long, short[1], "c/short"]).recommended, right.id);
+    assert.equal(rankGroups([{ ...right, members: [short[1]] }, wrong], short).recommended, right.id);
+    for (const label of [{ id: wrong.id }, { name: wrong.name }, { alias: other }, { aliases: [wrong.name] }]) {
+      const conflict = { id: "pool", name: "Pool", members: short, ...label };
+      assert.equal(rankGroups([conflict], short).recommended, null);
+    }
+  }
+  const untyped = { id: "auto-deepseek-v4-1-pro", members: ["a/short"] };
+  assert.equal(rankGroups([untyped], ["a/short"]).recommended, untyped.id);
 });
 
 test("路由组：部分目录、嵌套分页和流式错误在预览及提交均拒写，普通取模仍兼容", async (t) => {
