@@ -135,7 +135,7 @@ test("端到端：经模拟网关完成一次全量检测并正确分类", async
   // 页面与静态资源可访问
   const page = await fetch(service.url);
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /供应商体检/);
+  assert.match(await page.text(), /供应商体检 Plus/);
 
   // 启动检测
   const started = await fetch(service.url + "api/check", { method: "POST", body: "{}" });
@@ -229,19 +229,25 @@ test("只接受指向本机回环地址的 Host（防 DNS rebinding）", async (
   assert.equal(status, 403);
 });
 
-test("端口被占用时不报错并待命，释放后自动接管", async () => {
+test("端口被占用时不报错并待命，释放后自动接管", async (t) => {
   const probe = http.createServer();
   await new Promise((resolve) => probe.listen(0, "127.0.0.1", resolve));
   const port = probe.address().port;
   await new Promise((resolve) => probe.close(resolve));
 
   const cfg = mkdtempSync(join(tmpdir(), "ph-standby-"));
+  const spec = "github:napstablook666/magpie-provider-health-plus";
+  writeFileSync(join(cfg, "plugins.json"), JSON.stringify({ plugins: [{ spec, options: { port } }] }));
   writeFileSync(join(cfg, "providers.json"), JSON.stringify({ providers: [] }));
 
   const first = await startService({ port, configDir: cfg, log: () => {} });
   assert.equal(first.port, port);
   // 第二个实例不抛错，进入待命
   const second = await startService({ port, configDir: cfg, log: () => {} });
+  t.after(async () => {
+    await second.close();
+    rmSync(cfg, { recursive: true, force: true });
+  });
   await first.close();
 
   let reachable = false;
@@ -259,6 +265,6 @@ test("端口被占用时不报错并待命，释放后自动接管", async () =>
   }
   assert.equal(reachable, true);
   assert.equal(second.port, port);
-  await second.close();
-  rmSync(cfg, { recursive: true, force: true });
+  const auto = await fetch(second.url + "api/auto/state").then((res) => res.json());
+  assert.equal(auto.leader, true, "接管 Plus 配置的自定义端口后应负责自动体检调度");
 });

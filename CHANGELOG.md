@@ -3,6 +3,10 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## 未发布
+
+- 插件更名为「供应商体检 Plus」（Provider Health Plus），GitHub 仓库更名为 `magpie-provider-health-plus`。插件 ID 和包名沿用 `magpie-provider-health`，自动体检可识别新旧安装地址配置的端口。
+
 ## Fork v0.1.2-fork.7（基于 0.1.2）
 
 - 手动检测结果支持「更新路由组」：可先管理供应商，再推荐或搜索已保存组，预览全量通过项与旧成员差异。确认后复核本轮、配置与网关可见性，备份并只替换目标成员，写后读回。网关返回部分目录、嵌套分页或流式错误时阻止更新；推荐识别短别名、括号和斜杠中的档位，区分 Flash、Flash Lite 与 Pro；即使旧成员命中，也不会预选档位冲突的组。新增 7 个隔离回归用例。

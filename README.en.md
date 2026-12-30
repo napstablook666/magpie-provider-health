@@ -1,19 +1,19 @@
 <div align="center">
 
-# Provider Health · magpie-provider-health
+# Provider Health Plus · magpie-provider-health-plus
 
-**A one-click availability check for every provider in [magpie](https://github.com/yetone/magpie)**
+**Check provider availability in [magpie](https://github.com/yetone/magpie), schedule checks and automatically select working models**
 
 Sends a tiny request to each enabled provider — by default probing every model you ticked, one by one — so you know **which ones actually work right now**.
 
 [English](README.en.md) · [简体中文](README.md)
 
-[![License](https://img.shields.io/github/license/napstablook666/magpie-provider-health?color=blue)](LICENSE)
+[![License](https://img.shields.io/github/license/napstablook666/magpie-provider-health-plus?color=blue)](LICENSE)
 ![magpie](https://img.shields.io/badge/magpie-%E2%89%A5%200.1.1340-5b8cff)
 ![node](https://img.shields.io/badge/node-%E2%89%A5%2020-339933?logo=nodedotjs&logoColor=white)
-[![test](https://github.com/napstablook666/magpie-provider-health/actions/workflows/test.yml/badge.svg)](https://github.com/napstablook666/magpie-provider-health/actions/workflows/test.yml)
+[![test](https://github.com/napstablook666/magpie-provider-health-plus/actions/workflows/test.yml/badge.svg)](https://github.com/napstablook666/magpie-provider-health-plus/actions/workflows/test.yml)
 ![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)
-[![GitHub stars](https://img.shields.io/github/stars/napstablook666/magpie-provider-health?style=social)](https://github.com/napstablook666/magpie-provider-health/stargazers)
+[![GitHub stars](https://img.shields.io/github/stars/napstablook666/magpie-provider-health-plus?style=social)](https://github.com/napstablook666/magpie-provider-health-plus/stargazers)
 
 [Features](#features) · [Screenshots](#screenshots) · [Install](#requirements--installation) · [Usage](#usage) · [Configuration](#configuration) · [Compatibility](#magpie-version-compatibility) · [FAQ](#faq) · [Contributing](#contributing)
 
@@ -23,7 +23,7 @@ Sends a tiny request to each enabled provider — by default probing every model
 
 ## Overview
 
-**Provider Health** is a magpie sidebar page plugin that checks, in one click, which providers actually work right now.
+**Provider Health Plus** is a magpie sidebar page plugin that checks, in one click, which providers actually work right now.
 
 - **What gets probed**: only the models you ticked in magpie (the ones the agent can see), or hand-picked models.
 - **How**: one tiny streaming request (`max_tokens: 64`, 8-second first-output timeout) per model through the local gateway, falling back across Chat / Responses / Messages / Gemini / Embeddings and preferring the protocol implied by the provider's `baseAPI`.
@@ -45,7 +45,7 @@ This repository is an enhanced fork of [Qiqi-Cici/magpie-provider-health](https:
 ## Screenshots
 
 <p align="center">
-  <img src="docs/preview.svg" alt="Provider Health main view: scope panel, summary cards, fuzzy search and the grouped result table" width="880">
+  <img src="docs/preview.svg" alt="Provider Health Plus main view: scope panel, summary cards, fuzzy search and the grouped result table" width="880">
 </p>
 
 <p align="center"><sub>Main view — scope panel · granularity and timeout · five clickable summary cards · fuzzy search · results grouped per provider (expandable into model details and per-attempt traces)</sub></p>
@@ -156,29 +156,29 @@ flowchart LR
 
 ```sh
 # Install from GitHub (recommended)
-magpie plugin add github:napstablook666/magpie-provider-health
+magpie plugin add github:napstablook666/magpie-provider-health-plus
 
 # Update
 magpie plugin update
 
 # Remove
-magpie plugin rm github:napstablook666/magpie-provider-health
+magpie plugin rm github:napstablook666/magpie-provider-health-plus
 ```
 
 You can also clone the repository and install it from a local folder (loaded in place, handy for development):
 
 ```sh
-git clone https://github.com/Qiqi-Cici/magpie-provider-health.git
-magpie plugin add ./magpie-provider-health
+git clone https://github.com/napstablook666/magpie-provider-health-plus.git
+magpie plugin add ./magpie-provider-health-plus
 ```
 
-Open the magpie window after installing; a **Provider Health** page appears in the sidebar. Restart magpie once if it does not.
+Open the magpie window after installing; a **Provider Health Plus** page appears in the sidebar. Restart magpie once if it does not.
 
 ## Usage
 
 ### Quick start
 
-1. Open **Provider Health** in the sidebar.
+1. Open **Provider Health Plus** in the sidebar.
 2. Pick providers under **供应商范围**. The first visit selects every provider; later visits restore the saved settings. Search by name or ID and press **仅选匹配** to select just the matches.
 3. To test specific models, open **自定义模型检测**. Model picks override provider ticks. Use **清空指定模型，按供应商检测** to switch back.
 4. Pick the **granularity**: “逐个检测所选模型” (default) probes each selected model; “快速：每供应商 1 个” probes one representative per provider. Picking specific models forces per-model mode.
@@ -309,10 +309,10 @@ Change it in magpie's plugin settings, or from the CLI:
 
 ```sh
 # change the page service port
-magpie plugin options github:napstablook666/magpie-provider-health '{"port":3499}'
+magpie plugin options github:napstablook666/magpie-provider-health-plus '{"port":3499}'
 
 # raise the default per-model timeout to 60 seconds
-magpie plugin options github:napstablook666/magpie-provider-health '{"port":3498,"timeoutMs":60000}'
+magpie plugin options github:napstablook666/magpie-provider-health-plus '{"port":3498,"timeoutMs":60000}'
 ```
 
 Restart the plugin host (or toggle the plugin off and on in magpie) for a new port or `timeoutMs` to take effect; the timeout picked on the page applies immediately, no restart needed.
@@ -417,7 +417,7 @@ A record is `{ id, startedAt, finishedAt, gateway, error, scope: "all" | "select
 
 The default per-probe timeout is 30 seconds (`DEFAULT_TIMEOUT_MS` in `lib/server.mjs`). Relay queueing, cold starts or a slow route can exceed it.
 
-There are two ways to raise it: **on the page**, pick 10 / 30 / 60 / 90 seconds in the timeout dropdown on the granularity row (applies to that check immediately); **as a global default**, use the `timeoutMs` plugin option (1000–300000 ms, e.g. `magpie plugin options github:napstablook666/magpie-provider-health '{"timeoutMs":60000}'`, effective after the plugin host restarts). The dropdown preselects `timeoutMs`; when that value is not one of the four fixed choices, an extra "默认（N 秒）" option is added and selected. The timeout actually used is written to `state.timeoutMs` and the record's `timeoutMs`, and the record detail shows a "超时" entry.
+There are two ways to raise it: **on the page**, pick 10 / 30 / 60 / 90 seconds in the timeout dropdown on the granularity row (applies to that check immediately); **as a global default**, use the `timeoutMs` plugin option (1000–300000 ms, e.g. `magpie plugin options github:napstablook666/magpie-provider-health-plus '{"timeoutMs":60000}'`, effective after the plugin host restarts). The dropdown preselects `timeoutMs`; when that value is not one of the four fixed choices, an extra "默认（N 秒）" option is added and selected. The timeout actually used is written to `state.timeoutMs` and the record's `timeoutMs`, and the record detail shows a "超时" entry.
 
 </details>
 
@@ -573,7 +573,7 @@ node -e "import('./lib/server.mjs').then(m=>m.startService({port:3498,configDir:
 ### Layout
 
 ```
-magpie-provider-health/
+magpie-provider-health-plus/
 ├─ package.json           plugin manifest (magpie.page / magpie.options, …)
 ├─ index.mjs              entry: starts the local page service
 ├─ lib/server.mjs         HTTP server, multi-protocol check engine, status classification (no deps)

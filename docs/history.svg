@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 1200" width="1080" height="1200" role="img"
-     aria-label="供应商体检检测记录界面示意图：记录列表（复选框、汇总徽标、批量删除）与单条记录的只读详情（元信息、五张汇总卡片、筛选、搜索、模型明细与逐次尝试）"
+     aria-label="供应商体检 Plus 检测记录界面示意图：记录列表（复选框、汇总徽标、批量删除）与单条记录的只读详情（元信息、五张汇总卡片、筛选、搜索、模型明细与逐次尝试）"
      font-family="Inter, 'Segoe UI', 'Microsoft YaHei', 'Noto Sans SC', sans-serif">
-  <title>供应商体检 · 检测记录示意</title>
+  <title>供应商体检 Plus · 检测记录示意</title>
   <desc>「检测记录」标签页的深色主题界面示意图：上方是记录列表（完成时间、范围、彩色汇总徽标、查看 / 删除，表头半选与批量删除工具栏），下方是单条记录的只读详情（返回与删除、元信息条、五张等宽汇总卡片、结果筛选分段、模糊搜索框、可展开的模型明细与逐次尝试面板）。</desc>
 
   <defs>
@@ -52,7 +52,7 @@
   <rect x="28" y="26" width="40" height="40" rx="12" fill="url(#logo-bg)" stroke="#33405a"/>
   <path d="M33.5 48h7.5l3-8.8 5 17 3.7-11.9 2.5 3.7h6.8" fill="none" stroke="url(#logo-fg)" stroke-width="2.8"
         stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="80" y="45" font-size="20" font-weight="700" letter-spacing="-0.2">供应商体检</text>
+  <text x="80" y="45" font-size="20" font-weight="700" letter-spacing="-0.2">供应商体检 Plus</text>
   <text x="80" y="63" font-size="12" class="muted">逐个检测供应商里你勾选的模型：自动选协议、逐模型探测，告诉你哪些现在真的可用。</text>
   <rect x="884" y="26" width="168" height="44" rx="12" fill="url(#run-grad)"/>
   <path d="M913 39l-7 11.5h5.2l-1.6 8.5 8.8-10.6h-5.3l1.5-9.4z" fill="#ffffff"/>

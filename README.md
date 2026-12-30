@@ -1,19 +1,19 @@
 <div align="center">
 
-# 供应商体检 · magpie-provider-health
+# 供应商体检 Plus · magpie-provider-health-plus
 
-**为 [magpie](https://github.com/yetone/magpie) 打造的供应商可用性体检插件**
+**为 [magpie](https://github.com/yetone/magpie) 检测供应商可用性，支持定时体检和自动选模**
 
 逐个向已启用的供应商发最小请求——默认把你勾选的模型逐个测一遍，立刻知道**此刻哪些真的能用**。
 
 [简体中文](README.md) · [English](README.en.md)
 
-[![License](https://img.shields.io/github/license/napstablook666/magpie-provider-health?color=blue)](LICENSE)
+[![License](https://img.shields.io/github/license/napstablook666/magpie-provider-health-plus?color=blue)](LICENSE)
 ![magpie](https://img.shields.io/badge/magpie-%E2%89%A5%200.1.1340-5b8cff)
 ![node](https://img.shields.io/badge/node-%E2%89%A5%2020-339933?logo=nodedotjs&logoColor=white)
-[![test](https://github.com/napstablook666/magpie-provider-health/actions/workflows/test.yml/badge.svg)](https://github.com/napstablook666/magpie-provider-health/actions/workflows/test.yml)
+[![test](https://github.com/napstablook666/magpie-provider-health-plus/actions/workflows/test.yml/badge.svg)](https://github.com/napstablook666/magpie-provider-health-plus/actions/workflows/test.yml)
 ![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)
-[![GitHub stars](https://img.shields.io/github/stars/napstablook666/magpie-provider-health?style=social)](https://github.com/napstablook666/magpie-provider-health/stargazers)
+[![GitHub stars](https://img.shields.io/github/stars/napstablook666/magpie-provider-health-plus?style=social)](https://github.com/napstablook666/magpie-provider-health-plus/stargazers)
 
 [功能特性](#功能特性) · [界面预览](#界面预览) · [安装](#环境要求与安装) · [使用方法](#使用方法) · [配置](#配置) · [兼容性](#magpie-版本兼容) · [常见问题](#常见问题) · [参与贡献](#参与贡献)
 
@@ -23,7 +23,7 @@
 
 ## 项目简介
 
-**供应商体检** 是 magpie 的侧栏页面插件：一键检测各供应商此刻是否真的可用。
+**供应商体检 Plus** 是 magpie 的侧栏页面插件：一键检测各供应商此刻是否真的可用。
 
 - **测什么**：只测你在 magpie 里勾选、对 Agent 可见的模型（也可手动指定模型）。
 - **怎么测**：经本机网关发流式小任务（`max_tokens: 64`，首输出 8 秒超时），自动在 Chat / Responses / Messages / Gemini / Embeddings 之间回退，并优先使用供应商 `baseAPI` 对应的协议。
@@ -45,7 +45,7 @@
 ## 界面预览
 
 <p align="center">
-  <img src="docs/preview.svg" alt="供应商体检主界面：检测范围面板、汇总卡片、模糊搜索与按供应商分组的结果表格" width="880">
+  <img src="docs/preview.svg" alt="供应商体检 Plus 主界面：检测范围面板、汇总卡片、模糊搜索与按供应商分组的结果表格" width="880">
 </p>
 
 <p align="center"><sub>主界面 —— 检测范围面板 · 检测粒度与超时 · 五张可点击的汇总卡片 · 模糊搜索 · 按供应商分组的结果（可展开模型明细与逐次尝试）</sub></p>
@@ -151,29 +151,29 @@ flowchart LR
 
 ```sh
 # 从 GitHub 安装（推荐）
-magpie plugin add github:napstablook666/magpie-provider-health
+magpie plugin add github:napstablook666/magpie-provider-health-plus
 
 # 更新
 magpie plugin update
 
 # 卸载
-magpie plugin rm github:napstablook666/magpie-provider-health
+magpie plugin rm github:napstablook666/magpie-provider-health-plus
 ```
 
 也可以克隆到本机后按目录安装（就地加载，适合改代码或二次开发）：
 
 ```sh
-git clone https://github.com/Qiqi-Cici/magpie-provider-health.git
-magpie plugin add ./magpie-provider-health
+git clone https://github.com/napstablook666/magpie-provider-health-plus.git
+magpie plugin add ./magpie-provider-health-plus
 ```
 
-安装完成后打开 magpie 窗口，侧栏会出现「供应商体检」页。若没有出现，重启一次 magpie 即可。
+安装完成后打开 magpie 窗口，侧栏会出现「供应商体检 Plus」页。若没有出现，重启一次 magpie 即可。
 
 ## 使用方法
 
 ### 快速开始
 
-1. 点击侧栏的 **供应商体检**。
+1. 点击侧栏的 **供应商体检 Plus**。
 2. 在**供应商范围**勾选要检测的供应商。首次打开默认全选；再次打开会恢复已保存的设置。要只测一组供应商，按名称或 ID 搜索，点「仅选匹配」。
 3. 如果只测指定模型，展开**自定义模型检测**并勾选模型。此时忽略供应商勾选。点「清空指定模型，按供应商检测」可切回供应商范围。
 4. 选择**检测粒度**：默认「逐个检测所选模型」；要快速排查，选「快速：每供应商 1 个」。指定模型时只允许逐个检测。
@@ -311,10 +311,10 @@ magpie plugin add ./magpie-provider-health
 
 ```sh
 # 修改页面服务端口
-magpie plugin options github:napstablook666/magpie-provider-health '{"port":3499}'
+magpie plugin options github:napstablook666/magpie-provider-health-plus '{"port":3499}'
 
 # 把默认的单模型超时调成 60 秒
-magpie plugin options github:napstablook666/magpie-provider-health '{"port":3498,"timeoutMs":60000}'
+magpie plugin options github:napstablook666/magpie-provider-health-plus '{"port":3498,"timeoutMs":60000}'
 ```
 
 修改端口或 `timeoutMs` 后，重启插件宿主（或在 magpie 中关闭再打开该插件）生效；页面上每次检测选的超时不需要重启，立即生效。
@@ -419,7 +419,7 @@ magpie plugin options github:napstablook666/magpie-provider-health '{"port":3498
 
 单次探测的默认超时是 30 秒（`lib/server.mjs` 里的 `DEFAULT_TIMEOUT_MS`）。中转站排队、模型冷启动或链路本身很慢都可能超过 30 秒。
 
-要调大有两种方式：**页面上**在「检测粒度」那一行的超时下拉里选 10 / 30 / 60 / 90 秒（只对本次检测生效，立即起作用）；**全局默认**用插件选项 `timeoutMs`（1000–300000 毫秒，例如 `magpie plugin options github:napstablook666/magpie-provider-health '{"timeoutMs":60000}'`，重启插件宿主后生效）。页面的下拉默认会选中 `timeoutMs` 的值，如果它不在四个固定档位里，下拉会多出一项「默认（N 秒）」。本次实际使用的超时会写进 `state.timeoutMs` 与历史记录的 `timeoutMs`，记录详情里能看到「超时」一项。
+要调大有两种方式：**页面上**在「检测粒度」那一行的超时下拉里选 10 / 30 / 60 / 90 秒（只对本次检测生效，立即起作用）；**全局默认**用插件选项 `timeoutMs`（1000–300000 毫秒，例如 `magpie plugin options github:napstablook666/magpie-provider-health-plus '{"timeoutMs":60000}'`，重启插件宿主后生效）。页面的下拉默认会选中 `timeoutMs` 的值，如果它不在四个固定档位里，下拉会多出一项「默认（N 秒）」。本次实际使用的超时会写进 `state.timeoutMs` 与历史记录的 `timeoutMs`，记录详情里能看到「超时」一项。
 
 </details>
 
@@ -573,7 +573,7 @@ node -e "import('./lib/server.mjs').then(m=>m.startService({port:3498,configDir:
 ### 目录结构
 
 ```
-magpie-provider-health/
+magpie-provider-health-plus/
 ├─ package.json           插件清单（magpie.page / magpie.options 等）
 ├─ index.mjs              插件入口：启动本地页面服务
 ├─ lib/server.mjs         HTTP 服务、多协议检测引擎、状态分类（无第三方依赖）

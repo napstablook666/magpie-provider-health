@@ -1,7 +1,7 @@
 {
   "name": "magpie-provider-health",
   "version": "0.1.2",
-  "description": "Magpie 供应商体检插件：一键检测各供应商已选模型此刻是否真的可用，支持多协议自动回退、自定义模型、保存检测设置与检测记录。",
+  "description": "Magpie 供应商体检 Plus 支持手动或定时检测模型可用性，可自动勾选通过检测的模型。",
   "type": "module",
   "main": "./index.mjs",
   "files": [
@@ -33,28 +33,28 @@
   "author": "Qiqi-Cici",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/napstablook666/magpie-provider-health.git"
+    "url": "git+https://github.com/napstablook666/magpie-provider-health-plus.git"
   },
-  "homepage": "https://github.com/napstablook666/magpie-provider-health#readme",
+  "homepage": "https://github.com/napstablook666/magpie-provider-health-plus#readme",
   "bugs": {
-    "url": "https://github.com/napstablook666/magpie-provider-health/issues"
+    "url": "https://github.com/napstablook666/magpie-provider-health-plus/issues"
   },
   "engines": {
     "magpie": ">=0.1.1340",
     "node": ">=20"
   },
   "magpie": {
-    "name": "供应商体检",
+    "name": "供应商体检 Plus",
     "summary": {
-      "en": "Probe each selected model of every provider (or use quick mode / hand-pick models): multi-protocol fallback, partial rollup, timeoutMs, refresh-models, fuzzy search, check history and saved settings.",
-      "zh": "逐个检测供应商已勾选的模型（可用快速模式或手动指定）；支持多协议回退、部分可用汇总、timeoutMs 超时、刷新模型、结果模糊搜索、检测记录与设置保存。"
+      "en": "Schedule checks and auto-select working models. Probe each selected model of every provider (or use quick mode / hand-pick models): multi-protocol fallback, partial rollup, timeoutMs, refresh-models, fuzzy search, check history and saved settings.",
+      "zh": "支持定时体检和自动选模。逐个检测供应商已勾选的模型（可用快速模式或手动指定）；支持多协议回退、部分可用汇总、timeoutMs 超时、刷新模型、结果模糊搜索、检测记录与设置保存。"
     },
     "page": {
-      "title": "Provider Health",
+      "title": "Provider Health Plus",
       "titles": {
-        "en": "Provider Health",
-        "zh": "供应商体检",
-        "zh-TW": "供應商體檢"
+        "en": "Provider Health Plus",
+        "zh": "供应商体检 Plus",
+        "zh-TW": "供應商體檢 Plus"
       },
       "file": "page/index.html",
       "icon": "page/icon.svg",

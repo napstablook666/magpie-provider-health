@@ -4,14 +4,14 @@
   const DEFAULT_PORT = 3498;
   const words = {
     zh: {
-      title: "供应商体检",
+      title: "供应商体检 Plus",
       connecting: "正在连接本地体检服务…",
       stopped: (port) => `本地体检服务没有应答（127.0.0.1:${port}）。如果页面一直空白，请把下面的地址复制到本机浏览器打开：`,
       remote: (port) => `服务只在运行 magpie 的那台机器上监听 127.0.0.1:${port}，请在本机打开或做端口转发。`,
       retry: "重试",
     },
     en: {
-      title: "Provider Health",
+      title: "Provider Health Plus",
       connecting: "Connecting to the local health service...",
       stopped: (port) => `The local health service is not answering (127.0.0.1:${port}). If the page stays blank, open this address in a browser on this computer:`,
       remote: (port) => `The service listens on 127.0.0.1:${port} on the machine running magpie. Open the page there, or forward that port.`,
