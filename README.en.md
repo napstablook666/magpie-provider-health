@@ -31,9 +31,9 @@ Sends a tiny request to each enabled provider — by default probing every model
 - **Local dashboard**: listens on `127.0.0.1` only. The provider list omits API keys. You can delete check records at any time.
 
 
-## Fork changes (based on 0.1.2)
+## Plus features
 
-This repository is an enhanced fork of [Qiqi-Cici/magpie-provider-health](https://github.com/Qiqi-Cici/magpie-provider-health) 0.1.2 that merges automatic checking into the original plugin:
+Provider Health Plus builds on [Qiqi-Cici/magpie-provider-health](https://github.com/Qiqi-Cici/magpie-provider-health) 0.1.2 and adds scheduled checks, automatic model selection and per-provider retries.
 
 - **Auto health tab**: refreshes every provider's model catalogue, checks all or specified models, and automatically ticks the working ones, with scheduling, cancellation, progress and per-model details. The separate `magpie-provider-auto` plugin is no longer needed.
 - **Tiny streaming probe**: manual and automatic checks share the same streaming probe ("1+1=? 只回答数字，然后说：叮咚鸡", `max_tokens: 64`, 8-second first-output timeout) for Chat / Responses / Anthropic / Gemini; subscription and plugin accounts fall back to `magpie provider test`.

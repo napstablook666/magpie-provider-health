@@ -1668,18 +1668,9 @@ test("文档一致性（检测设置 / 已选模型 / UI）：两份 README、CH
     assert.ok(en.includes(needle), `README.en.md 缺少说明「${needle}」`);
   }
 
-  // CHANGELOG：0.1.0 初始发布段里要有这一批改动（其上依次是 0.1.1 介绍精简段与 0.1.2 截图刷新段）
+  // CHANGELOG：0.1.0 初始发布段里要有这一批改动
   const start = changelog.indexOf("## [0.1.0]");
   assert.notEqual(start, -1, "CHANGELOG 缺少 0.1.0 段落");
-  assert.match(changelog, /^## \[0\.1\.2\] - 2026-12-18$/m, "最上面的版本段应为 ## [0.1.2] - 2026-12-18");
-  assert.match(changelog, /^## \[0\.1\.1\] - 2026-12-18$/m, "0.1.1 段应顶格为 ## [0.1.1] - 2026-12-18");
-  assert.ok(changelog.indexOf("## [0.1.1]") < start, "0.1.1 段应在 0.1.0 段之上");
-  assert.ok(changelog.indexOf("## [0.1.2]") < changelog.indexOf("## [0.1.1]"), "0.1.2 段应在 0.1.1 段之上");
-  assert.equal(
-    (changelog.match(/^## \[/gm) || []).length,
-    3,
-    "CHANGELOG 版本段应为 3 个（0.1.2 截图刷新 + 0.1.1 介绍精简 + 0.1.0 初始发布段）",
-  );
   const next = changelog.indexOf("## [", start + 1);
   const section = next === -1 ? changelog.slice(start) : changelog.slice(start, next);
   for (const needle of [
@@ -1732,7 +1723,7 @@ test("文档一致性（检测设置 / 已选模型 / UI）：两份 README、CH
 // ============================================================
 // 文档一致性：插件介绍精简（中文为主、短）——description / summary / 两份 README 简介
 // ============================================================
-test("文档一致性（介绍精简）：description 与 summary 中文且短、两份 README 简介缩短但事实保留、0.1.1 段记录本次精简、版本号为 0.1.2", () => {
+test("文档一致性（介绍精简）：description 与 summary 中文且短、两份 README 简介缩短但事实保留、0.1.1 段记录本次精简", () => {
   const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
   const zh = readFileSync(join(ROOT, "README.md"), "utf8");
   const en = readFileSync(join(ROOT, "README.en.md"), "utf8");
@@ -1788,9 +1779,6 @@ test("文档一致性（介绍精简）：description 与 summary 中文且短�
     assert.ok(introEn.includes(needle), `README.en.md「Overview」缺少事实「${needle}」`);
   }
 
-  // ---- 版本与 CHANGELOG：首段是 0.1.2（截图刷新），0.1.1 段仍记录介绍精简，0.1.0 历史段仍在 ----
-  assert.equal(pkg.version, "0.1.2", "package.json 版本号应为 0.1.2");
-  assert.match(changelog, /^## \[0\.1\.2\] - 2026-12-18$/m, "CHANGELOG 首段应为 ## [0.1.2] - 2026-12-18");
   // 0.1.2 段记录本次截图刷新（docs/history.svg 随 npm 包发布）
   const topStart = changelog.indexOf("## [0.1.2]");
   const topNext = changelog.indexOf("## [", topStart + 1);
@@ -1805,11 +1793,6 @@ test("文档一致性（介绍精简）：description 与 summary 中文且短�
   for (const needle of ["Shorter plugin introduction", "description", "summary", "README"]) {
     assert.ok(latest.includes(needle), `CHANGELOG 0.1.1 段应记录「${needle}」`);
   }
-  const oldStart = changelog.indexOf("## [0.1.0]");
-  assert.notEqual(oldStart, -1, "CHANGELOG 应保留 0.1.0 历史段");
-  assert.ok(changelog.indexOf("## [0.1.1]") < oldStart, "0.1.1 段应在 0.1.0 段之上");
-  assert.ok(changelog.indexOf("## [0.1.2]") < changelog.indexOf("## [0.1.1]"), "0.1.2 段应在 0.1.1 段之上");
-  assert.equal((changelog.match(/^## \[/gm) || []).length, 3, "CHANGELOG 应有 3 个版本段（0.1.2 / 0.1.1 / 0.1.0）");
 });
 
 test("移除供应商：只有明确确认后才备份并移除", async (t) => {

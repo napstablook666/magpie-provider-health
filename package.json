@@ -1,6 +1,6 @@
 {
   "name": "magpie-provider-health",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "Magpie 供应商体检 Plus 支持手动或定时检测模型可用性，可自动勾选通过检测的模型。",
   "type": "module",
   "main": "./index.mjs",

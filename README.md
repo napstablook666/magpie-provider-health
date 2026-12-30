@@ -30,9 +30,9 @@
 - **怎么看**：按供应商汇总（部分模型可用会标为「部分可用」），可展开到每个模型与逐次尝试，附延迟与上游报错摘要。
 - **本机页面**：只监听 `127.0.0.1`，供应商列表不返回密钥；检测记录可随时删除。
 
-## Fork 变更（基于 0.1.2）
+## Plus 版功能
 
-本仓库是 [Qiqi-Cici/magpie-provider-health](https://github.com/Qiqi-Cici/magpie-provider-health) 0.1.2 的增强分支，在原插件上合并了自动体检功能：
+供应商体检 Plus 基于 [Qiqi-Cici/magpie-provider-health](https://github.com/Qiqi-Cici/magpie-provider-health) 0.1.2 开发，支持定时体检、自动选模和单家补测。
 
 - **自动体检标签页**：刷新全部供应商模型目录 → 全量或指定模型检测 → 自动勾选可用模型；支持定时调度、取消运行、进度与逐模型明细。旧独立插件 `magpie-provider-auto` 已无需安装。
 - **流式小任务探测**：手动与自动体检都使用同一套流式探测（“1+1=? 只回答数字，然后说：叮咚鸡”，`max_tokens: 64`、首输出 8 秒超时），支持 Chat / Responses / Anthropic / Gemini；订阅与插件型账号自动回退到 `magpie provider test`。

@@ -3,9 +3,10 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
-## 未发布
+## [0.2.0] - 2026-12-30
 
-- 插件更名为「供应商体检 Plus」（Provider Health Plus），GitHub 仓库更名为 `magpie-provider-health-plus`。插件 ID 和包名沿用 `magpie-provider-health`，自动体检可识别新旧安装地址配置的端口。
+- 插件更名为「供应商体检 Plus」（Provider Health Plus），GitHub 仓库更名为 `magpie-provider-health-plus`。插件 ID 和包名沿用 `magpie-provider-health`。
+- 从新旧 GitHub 地址或本地目录安装时，自动体检均可识别自定义端口，端口接管后可继续执行定时任务。
 
 ## Fork v0.1.2-fork.7（基于 0.1.2）
 
@@ -26,7 +27,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and 
 
 ## Fork 变更（2026-12-20，基于 0.1.2）
 
-本分支合并自动体检、模型名自动补全、立即检测按钮与 API 签到排除，保持上游 0.1.2 版本号以便插件内自动更新；全部 **212 tests** 覆盖八个测试文件（eight files）：
+本分支合并自动体检、模型名自动补全、立即检测按钮与 API 签到排除。全部 **212 tests** 覆盖八个测试文件（eight files）：
 
 - 手动检测在同一页预览范围、筛选供应商和选择模型。启动前刷新失败或勾选变化时不提交，断线后只重读状态。自动设置写盘失败时保留原范围与调度，页面保留未保存的修改，可重试，保存前禁止手动启动。
 - 结果页支持复制 ID、启停和移除。筛选后取消隐藏选择与旧确认；窄屏保留模型、状态和延迟。管理供应商不改写检测快照，已移除或隐藏的行不再可选。实时结果、页脚和历史记录按同一规则显示范围，优先显示指定模型。
