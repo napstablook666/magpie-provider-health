@@ -1578,6 +1578,13 @@ test("前端样式（已选模型 / 设置栏 / 美化）：新选择器齐备�
     "折叠态应限制为约 2 行 chip 的高度",
   );
   assert.match(css, /\.msel-list\.collapsed\s*\{[^}]*overflow:\s*hidden/, "折叠态应裁掉溢出行");
+  // 触屏按钮的最小尺寸也要计入两档布局的行高，否则第二行会被裁掉。
+  assert.match(css, /@media \(pointer: coarse\)\s*\{\s*:root\s*\{[^}]*--touch-target-size:\s*40px/);
+  assert.match(css, /button, select, input[^{}]*\{[^}]*min-height:\s*var\(--touch-target-size\)/);
+  assert.match(css, /\.msel-list\s*\{[^}]*--msel-x-size:\s*var\(--touch-target-size, 18px\)/);
+  assert.match(css, /\.msel-x\s*\{[^}]*width:\s*var\(--msel-x-size\);\s*height:\s*var\(--msel-x-size\)/);
+  assert.match(css, /--msel-content-h:\s*max\([^;]*var\(--msel-x-size\)/);
+  assert.match(css, /--msel-chip-h:\s*calc\(var\(--msel-content-h\) \+ 12px\)/);
 
   // 设置栏：状态圆点三态 + 恢复默认按钮
   assert.match(css, /\.settings-bar\s*\{[^}]*flex-wrap:\s*wrap/, ".settings-bar 应可换行");
@@ -1605,6 +1612,7 @@ test("前端样式（已选模型 / 设置栏 / 美化）：新选择器齐备�
   assert.ok(block720.includes(".workspace-nav"), "720px 应调整侧栏导航布局");
   assert.ok(block420.includes(".msel-chip"), "420px 应调整 .msel-chip 内边距");
   assert.match(block420, /\.msel-list\s*\{[^}]*--msel-chip-h:\s*calc\(/, "420px 应同步调整 --msel-chip-h，避免折叠态裁出半截 chip");
+  assert.match(block420, /--msel-chip-h:\s*calc\(var\(--msel-content-h\) \+ 10px\)/);
   assert.match(block420, /\.msel-name\s*\{[^}]*max-width/, "420px 的 .msel-name 应设更窄的 max-width");
   assert.match(block420, /\.msel-prov\s*\{[^}]*max-width/, "420px 的 .msel-prov 应设更窄的 max-width");
   assert.ok(block420.includes(".msel-head"), "420px 应调整 .msel-head 对齐");

@@ -93,8 +93,11 @@ button:disabled {
   cursor: not-allowed;
 }
 @media (pointer: coarse) {
+  :root {
+    --touch-target-size: 40px;
+  }
   button, select, input:not([type='checkbox']) {
-    min-height: 40px;
+    min-height: var(--touch-target-size);
   }
 }
 main.wrap {
@@ -1037,7 +1040,9 @@ h1 {
   flex-wrap: wrap;
 }
 .msel-list {
-  --msel-chip-h: calc(var(--fs-sm) * 1.55 + 12px);
+  --msel-x-size: var(--touch-target-size, 18px);
+  --msel-content-h: max(var(--msel-x-size), var(--fs-2xs) * 1.55 + 2px, var(--fs-xs) * 1.55);
+  --msel-chip-h: calc(var(--msel-content-h) + 12px);
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -1090,8 +1095,8 @@ h1 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: var(--msel-x-size);
+  height: var(--msel-x-size);
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -2678,7 +2683,7 @@ mark.hit {
     gap: 5px;
   }
   .msel-list {
-    --msel-chip-h: calc(var(--fs-sm) * 1.55 + 10px);
+    --msel-chip-h: calc(var(--msel-content-h) + 10px);
   }
   .msel-name {
     max-width: 120px;

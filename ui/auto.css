@@ -108,8 +108,6 @@
   .progress-meta { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
   .bar { @apply h-1.5 rounded-control overflow-hidden; background: var(--muted-soft); }
   .bar i { @apply block h-full bg-action; transform-origin: left; transform: scaleX(0); transition: transform var(--t-med); }
-  .bar.done i { background: var(--good); }
-  .bar.cancelled i, .bar.error i { background: var(--faint); }
   .active { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
   .active:empty { display: none; }
   .chip { display: inline-flex; min-width: 0; overflow-wrap: anywhere; align-items: center; gap: 6px; padding: 2px 9px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 550; }

@@ -93,8 +93,11 @@ button:disabled {
   cursor: not-allowed;
 }
 @media (pointer: coarse) {
+  :root {
+    --touch-target-size: 40px;
+  }
   button, select, input:not([type='checkbox']) {
-    min-height: 40px;
+    min-height: var(--touch-target-size);
   }
 }
 :root {
@@ -545,12 +548,6 @@ details.advanced summary:hover {
   transform-origin: left;
   transform: scaleX(0);
   transition: transform var(--t-med);
-}
-.bar.done i {
-  background: var(--good);
-}
-.bar.cancelled i, .bar.error i {
-  background: var(--faint);
 }
 .active {
   display: flex;

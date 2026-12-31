@@ -82,5 +82,6 @@ input { accent-color: var(--accent); }
 button { touch-action: manipulation; }
 button:disabled { cursor: not-allowed; }
 @media (pointer: coarse) {
-  button, select, input:not([type='checkbox']) { min-height: 40px; }
+  :root { --touch-target-size: 40px; }
+  button, select, input:not([type='checkbox']) { min-height: var(--touch-target-size); }
 }

@@ -245,8 +245,10 @@
 .msel-actions { display: inline-flex; align-items: center; gap: var(--sp-1); flex-wrap: wrap; }
 
 .msel-list {
-  /* 单个已选模型 chip 的高度：行高（1.55em）+ 上下 padding 10px + 上下边框 2px */
-  --msel-chip-h: calc(var(--fs-sm) * 1.55 + 12px);
+  /* 取移除按钮、供应商标签（含上下内边距）、模型名三者中的最大高度。 */
+  --msel-x-size: var(--touch-target-size, 18px);
+  --msel-content-h: max(var(--msel-x-size), var(--fs-2xs) * 1.55 + 2px, var(--fs-xs) * 1.55);
+  --msel-chip-h: calc(var(--msel-content-h) + 12px);
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -300,8 +302,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: var(--msel-x-size);
+  height: var(--msel-x-size);
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -1236,7 +1238,7 @@ mark.hit {
   #run-summary:empty { display: none; }
   .mchip-name { max-width: 120px; }
   .msel-chip { padding: 4px 4px 4px 7px; gap: 5px; }
-  .msel-list { --msel-chip-h: calc(var(--fs-sm) * 1.55 + 10px); }
+  .msel-list { --msel-chip-h: calc(var(--msel-content-h) + 10px); }
   .msel-name { max-width: 120px; }
   .msel-prov { max-width: 84px; }
   .msel-head { align-items: flex-start; }
