@@ -1,0 +1,86 @@
+/* Only generate the utilities requested by @apply. No Preflight or scanning
+   of the plugin's dynamic status strings (e.g. .hidden, .table, .open). */
+@import "tailwindcss/utilities.css" source(none);
+@theme static {
+  --spacing: 0.25rem;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --radius-control: 6px;
+  --radius-surface: 10px;
+}
+/* Set weights directly: no tracking utilities or global @property fallback needed. */
+@utility weight-medium { font-weight: var(--font-weight-medium); }
+@utility weight-strong { font-weight: var(--font-weight-semibold); }
+@theme inline {
+  --color-surface: var(--panel);
+  --color-subtle: var(--panel-2);
+  --color-rule: var(--line);
+  --color-ink: var(--fg);
+  --color-secondary: var(--muted);
+  --color-action: var(--accent);
+}
+:root {
+  color-scheme: dark;
+  --bg: #101114;
+  --panel: #181a1e;
+  --panel-2: #1e2025;
+  --panel-3: #282b31;
+  --line: #30333a;
+  --line-strong: #474c56;
+  --fg: #f1f3f6;
+  --muted: #a7aeba;
+  --idle: #979fac;
+  --accent: #89afff;
+  --primary: #3466da;
+  --on-accent: #fff;
+  --ok: #53cf9c;
+  --warn: #efb562;
+  --bad: #ff858a;
+  --source-manual: #89b6ff;
+  --source-auto: #c4a1ff;
+  --shadow-2: 0 10px 28px #0005;
+  --font-sans: 'Segoe UI Variable', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif;
+  --font-mono: 'Cascadia Mono', ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  --t-fast: 140ms cubic-bezier(.22, 1, .36, 1);
+  --t-med: 180ms cubic-bezier(.22, 1, .36, 1);
+  --accent-soft: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  --chip-bg: var(--panel-3);
+}
+html[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f6f7f9;
+  --panel: #fff;
+  --panel-2: #f7f8fa;
+  --panel-3: #edeff3;
+  --line: #dfe2e8;
+  --line-strong: #c3c9d2;
+  --fg: #1c2029;
+  --muted: #596373;
+  --idle: #646e7c;
+  --accent: #275bc9;
+  --primary: #295ed1;
+  --ok: #107651;
+  --warn: #975608;
+  --bad: #c02f3c;
+  --source-manual: #205dbe;
+  --source-auto: #7331b5;
+  --shadow-2: 0 10px 28px #2227331a;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  @apply text-ink antialiased;
+  background: var(--bg);
+  font: 14px/1.5 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button, input, select { font: inherit; color: inherit; }
+input { accent-color: var(--accent); }
+button { touch-action: manipulation; }
+button:disabled { cursor: not-allowed; }
+@media (pointer: coarse) {
+  button, select, input:not([type='checkbox']) { min-height: 40px; }
+}

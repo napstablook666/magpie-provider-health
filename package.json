@@ -17,7 +17,12 @@
     "LICENSE"
   ],
   "scripts": {
+    "build:css": "tailwindcss -i ui/main.css -o app/style.css && tailwindcss -i ui/auto.css -o app/auto.css",
     "test": "node --test"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "4.3.5",
+    "tailwindcss": "4.3.5"
   },
   "keywords": [
     "magpie",

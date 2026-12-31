@@ -977,6 +977,8 @@
       detailText.textContent = detail || "—";
       tdDetail.appendChild(detailText);
       tdDetail.title = detail;
+      const tools = document.createElement("div");
+      tools.className = "detail-tools";
       const providerDisabled = providerIsOff(r.id);
       if (r.id && !available) {
         const note = document.createElement("div");
@@ -986,13 +988,22 @@
       } else if ((opts.allowFallback || opts.canManage) && !providerDisabled) {
         const action = fallbackActionFor(r, opts.canManage, opts.allowFallback);
         if (action) {
-          tdDetail.classList.add("has-fallback");
-          tdDetail.appendChild(action);
+          tools.appendChild(action);
         }
       }
       if (opts.canManage && available) {
-        const manage = document.createElement("div");
+        const manage = document.createElement("details");
         manage.className = "row-manage";
+        manage.name = "provider-actions";
+        const more = document.createElement("summary");
+        more.textContent = "更多";
+        more.setAttribute("aria-label", (r.name || r.id) + " 的更多操作");
+        manage.appendChild(more);
+        manage.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || !manage.open) return;
+          manage.open = false;
+          more.focus();
+        });
         manage.appendChild(providerToggleButton(r.id, providerDisabled));
         const rm = document.createElement("button");
         rm.type = "button";
@@ -1002,8 +1013,11 @@
         rm.title = "从 providers.json 移除该供应商";
         rm.addEventListener("click", (e) => onResultRemoveClick(r.id, e.currentTarget));
         manage.appendChild(rm);
+        tools.appendChild(manage);
+      }
+      if (tools.children.length) {
         tdDetail.classList.add("has-fallback");
-        tdDetail.appendChild(manage);
+        tdDetail.appendChild(tools);
       }
       tr.append(tdExp, tdName, tdModel, tdStatus, tdLatency, tdDetail);
       frag.appendChild(tr);
@@ -2048,7 +2062,7 @@
       const modelTotal = Number.isFinite(job.modelTotal) ? job.modelTotal : 0;
       const modelDone = Math.min(job.modelDone || 0, modelTotal);
       const ratio = modelTotal > 0 ? modelDone / modelTotal : total ? done / total : 0;
-      barFill.style.width = (ratio ? Math.round(ratio * 100) : 0) + "%";
+      barFill.style.transform = `scaleX(${Math.max(0, Math.min(1, ratio))})`;
       progressText.textContent =
         "检测中 " + done + " / " + total + " 供应商" + (modelTotal > 0 ? " · 模型 " + modelDone + " / " + modelTotal : "");
     } else {
@@ -2701,6 +2715,7 @@
     resultBar.hidden = !visible;
     if (!visible) return;
     const count = runSelected.size;
+    resultBar.classList.toggle("has-selection", count > 0);
     const allShown = count === ids.length;
     resultSelected.textContent = "已选 " + count + " / 当前 " + ids.length + " 个";
     resultSelectAll.textContent = allShown ? "取消全选" : "全选当前";

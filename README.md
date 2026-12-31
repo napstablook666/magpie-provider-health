@@ -99,7 +99,7 @@
 
 - **手动检测**：供应商范围、模型选取、检测模式和超时设置放在同一页。侧栏可直接定位到对应设置，页首显示本次检测范围。亮暗主题随宿主切换，窄屏下检测结果分行展示。
 - **异常恢复**：保存失败可点「重新保存」。本地服务断开时，页面会自动重试读取状态，不会重复提交检测。自动体检有未保存的更改时，先保存并核对范围，再点「立即运行一次」。
-- **零第三方依赖**：只用 Node 内置模块与 `fetch`，不需要 `npm install`。
+- **运行时零第三方依赖**：只用 Node 内置模块与 `fetch`，不需要 `npm install`。
 - **本地优先**：页面服务只绑定 `127.0.0.1`，校验 `Host` 防 DNS rebinding，跨域只放行沙箱页面的 `Origin: null` 与服务自身来源，`/api/providers` 不返回密钥字段。
 - **稳定可靠**：并发受限、单次尝试超时、端口占用自动待命接管，宿主重启不报错；页面不使用 `alert` / `confirm` / `prompt`，所有数据通过 `textContent` 渲染。
 
@@ -559,6 +559,16 @@ magpie plugin options github:napstablook666/magpie-provider-health-plus '{"port"
 
 ## 开发与测试
 
+插件直接加载仓库中的 `app/style.css` 和 `app/auto.css`。运行插件和执行 `node --test` 都不需要安装 Tailwind。修改样式时，在仓库根目录执行：
+
+```sh
+npm ci
+# 编辑 ui/ 下的源文件后，重编手动页和自动页
+npm run build:css
+```
+
+`ui/theme.css` 定义两页共用的主题，`ui/main.css`（引入 `ui/workspace.css`）和 `ui/auto.css` 分别是两个入口。请把源码和两份编译结果一起提交，CI 会用锁定的 Tailwind CSS v4 版本重编并核对差异。
+
 ```sh
 # 运行全部测试（分类规则、模型选型、模拟网关端到端、CORS/预检、Host 校验、端口待命接管、
 #                 自定义选择供应商、检测记录与批量删除、多协议回退、前端静态检查、
@@ -581,7 +591,7 @@ magpie-provider-health-plus/
 ├─ lib/auto-magpie.mjs    供应商目录、CLI 和网关适配
 ├─ lib/auto-runner.mjs    自动体检、补测与勾选保存
 ├─ page/                  带路页：index.html、boot.js、icon.svg
-├─ app/                   体检界面：index.html、app.js、style.css、auto.html、target-picker.js、api-url.cjs、auto-icon.svg
+├─ app/                   体检界面：index.html、app.js、style.css、auto.html、auto.css、target-picker.js、api-url.cjs、auto-icon.svg
 ├─ docs/preview.svg       主界面示意图（矢量，纯文本）
 ├─ docs/history.svg       检测记录示意图（矢量，纯文本）
 ├─ test/plugin.test.mjs   单元测试与端到端测试

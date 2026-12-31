@@ -2244,7 +2244,9 @@ test("范围移除：取消不写入，列名确认后只移除目标供应商",
 
 test("自动页首屏和再次进入时同步主题，只接受父窗口主题且无需重载", async () => {
   const html = readFileSync(join(APP_DIR, "auto.html"), "utf8");
-  const boot = html.split("<style>")[0].match(/<script>([\s\S]*?)<\/script>/)[1];
+  const stylesheet = html.indexOf('<link rel="stylesheet" href="auto.css">');
+  assert.ok(stylesheet > 0, "自动体检应加载 auto.css");
+  const boot = html.slice(0, stylesheet).match(/<script>([\s\S]*?)<\/script>/)[1];
   const parent = {}, dataset = {};
   let receive;
   runInNewContext(boot, { URLSearchParams, location: { search: "?theme=DARK" }, parent,

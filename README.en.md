@@ -104,7 +104,7 @@ Provider Health Plus builds on [Qiqi-Cici/magpie-provider-health](https://github
 
 - **Manual checks**: the provider scope, model picker, mode and timeout share one form. Use the sidebar to jump to a setting. The header shows what will run. Light and dark themes follow the host, and narrow screens show results as stacked rows.
 - **Recovery**: retry a failed save with **重新保存**. If the local service disconnects, the page retries status reads without resubmitting the check. Save any edits to the automatic check settings before starting a run.
-- **Zero third-party dependencies**: only Node built-ins and `fetch` — no `npm install` needed.
+- **Zero third-party runtime dependencies**: only Node built-ins and `fetch` — no `npm install` needed.
 - **Local first**: the page service binds to `127.0.0.1`, validates `Host` against DNS rebinding, only allows the sandboxed page's `Origin: null` and the service's own origin cross-origin, and omits key fields from `/api/providers`.
 - **Resilient**: bounded concurrency, per-attempt timeout, automatic standby and takeover when the port is busy, no errors on host restarts; the page never uses `alert` / `confirm` / `prompt` and renders everything through `textContent`.
 
@@ -150,7 +150,7 @@ flowchart LR
 | Component | Version | Notes |
 |---|---|---|
 | magpie | `>= 0.1.1340` (verified on `0.1.4572`) | The page-plugin contract (`magpie.page`) and the "plugin ships a local page service" mechanism are available from this version on |
-| Node.js | `>= 20` | **Development and tests only** — magpie runs plugins on its bundled Bun, and the plugin itself has zero dependencies |
+| Node.js | `>= 20` | **Development and tests only** — magpie runs plugins on its bundled Bun, and the plugin itself has zero runtime dependencies |
 
 **Installation**
 
@@ -557,6 +557,16 @@ As soon as any model is hand-picked, a persistent "已选模型 N · 来自 M �
 
 ## Development & Testing
 
+The plugin loads the checked-in `app/style.css` and `app/auto.css` directly. Neither the plugin nor `node --test` needs Tailwind. To change styles, run these commands from the repository root:
+
+```sh
+npm ci
+# Edit the sources under ui/, then rebuild both pages
+npm run build:css
+```
+
+Both pages share `ui/theme.css`. The entry points are `ui/main.css` (which imports `ui/workspace.css`) and `ui/auto.css`. Commit the sources and both generated files together. CI rebuilds them with the locked version of Tailwind CSS v4 and checks for differences.
+
 ```sh
 # Run the whole suite (classification, model selection, mock-gateway end-to-end, CORS/preflight,
 #                       Host validation, port standby/takeover, custom provider selection, check
@@ -581,7 +591,7 @@ magpie-provider-health-plus/
 ├─ lib/auto-magpie.mjs    provider catalog, CLI and gateway adapters
 ├─ lib/auto-runner.mjs    automatic checks, provider rechecks and saving picks
 ├─ page/                  bridge page: index.html, boot.js, icon.svg
-├─ app/                   health page: index.html, app.js, style.css, auto.html, target-picker.js, api-url.cjs, auto-icon.svg
+├─ app/                   health page: index.html, app.js, style.css, auto.html, auto.css, target-picker.js, api-url.cjs, auto-icon.svg
 ├─ docs/preview.svg       main view illustration (vector, plain text)
 ├─ docs/history.svg       check records illustration (vector, plain text)
 ├─ test/plugin.test.mjs   unit and end-to-end tests

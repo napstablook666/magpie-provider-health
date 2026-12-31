@@ -14,19 +14,8 @@
       <div class="brand">
         <span class="logo" aria-hidden="true">
           <svg viewBox="0 0 64 64" width="40" height="40">
-            <defs>
-              <linearGradient id="logo-bg" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stop-color="#1e2839"/>
-                <stop offset="1" stop-color="#0c1017"/>
-              </linearGradient>
-              <linearGradient id="logo-fg" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0" stop-color="#8fb2ff"/>
-                <stop offset="1" stop-color="#5b8cff"/>
-              </linearGradient>
-            </defs>
-            <rect width="64" height="64" rx="18" fill="url(#logo-bg)"/>
-            <rect x="1.5" y="1.5" width="61" height="61" rx="16.5" fill="none" stroke="#33405a" stroke-width="1.5"/>
-            <path d="M9 35h12l5-14 8 27 6-19 4 6h11" fill="none" stroke="url(#logo-fg)" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <rect width="64" height="64" rx="14" fill="currentColor" opacity=".12"/>
+            <path d="M7 35h13l6-17 9 30 7-22 4 9h11" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
           </svg>
         </span>
         <div class="brand-text">
@@ -213,21 +202,23 @@
         </button>
       </section>
 
-      <div class="searchbar" id="run-searchbar" hidden>
-        <span class="search-icon" aria-hidden="true">
-          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="6.6" cy="6.6" r="4.3"/><path d="M9.9 9.9 13.5 13.5"/></svg>
-        </span>
-        <input id="run-search" class="search-input" type="search" placeholder="搜索供应商或模型（支持模糊匹配）" aria-label="搜索供应商或模型" autocomplete="off" spellcheck="false">
-        <button id="run-search-clear" class="search-clear" type="button" aria-label="清空搜索" title="清空搜索" hidden>×</button>
-      </div>
-      <div class="result-bar" id="result-bar" hidden>
-        <span class="sel-count" id="result-selected">已选 0 个</span>
-        <div class="result-actions">
-          <button id="result-select-all" class="mini" type="button">全选</button>
-          <button id="result-copy-ids" class="mini" type="button" disabled>复制所选 ID</button>
-          <button id="result-clear-select" class="mini" type="button" disabled>清空选择</button>
-          <button id="result-bulk-disable" class="mini" type="button" disabled>禁用所选 (0)</button>
-          <button id="result-bulk-remove" class="mini danger" type="button" disabled>移除所选 (0)</button>
+      <div class="run-toolbar">
+        <div class="searchbar" id="run-searchbar" hidden>
+          <span class="search-icon" aria-hidden="true">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="6.6" cy="6.6" r="4.3"/><path d="M9.9 9.9 13.5 13.5"/></svg>
+          </span>
+          <input id="run-search" class="search-input" type="search" placeholder="搜索供应商或模型（支持模糊匹配）" aria-label="搜索供应商或模型" autocomplete="off" spellcheck="false">
+          <button id="run-search-clear" class="search-clear" type="button" aria-label="清空搜索" title="清空搜索" hidden>×</button>
+        </div>
+        <div class="result-bar" id="result-bar" hidden>
+          <span class="sel-count" id="result-selected">已选 0 个</span>
+          <div class="result-actions">
+            <button id="result-select-all" class="mini" type="button">全选</button>
+            <button id="result-copy-ids" class="mini" type="button" disabled>复制所选 ID</button>
+            <button id="result-clear-select" class="mini" type="button" disabled>清空选择</button>
+            <button id="result-bulk-disable" class="mini" type="button" disabled>禁用所选 (0)</button>
+            <button id="result-bulk-remove" class="mini danger" type="button" disabled>移除所选 (0)</button>
+          </div>
         </div>
       </div>
 
