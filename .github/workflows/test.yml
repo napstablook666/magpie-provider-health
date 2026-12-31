@@ -19,3 +19,10 @@ jobs:
           node-version: ${{ matrix.node-version }}
       - name: Run tests
         run: node --test
+      - name: Verify checked-in stylesheets
+        if: matrix.node-version == 22
+        run: |
+          git ls-files --error-unmatch app/style.css app/auto.css
+          npm ci --ignore-scripts
+          npm run build:css
+          git diff --exit-code -- app/style.css app/auto.css

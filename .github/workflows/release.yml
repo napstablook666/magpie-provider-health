@@ -22,6 +22,9 @@ jobs:
         run: |
           mkdir -p dist
           npm pack --pack-destination dist
+      - name: Verify packaged frontend assets
+        run: |
+          tar -tzf dist/*.tgz package/app/{index.html,style.css,app.js,api-url.cjs,auto.html,auto.css,auto-icon.svg,target-picker.js}
       - name: Create or update GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

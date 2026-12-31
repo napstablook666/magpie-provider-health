@@ -31,7 +31,7 @@ function checkScript(source, label) {
   }
 }
 
-test("本地合并功能：所有脚本与内联脚本通过 node --check，页面引用的本地资源存在", () => {
+test("本地合并功能：所有脚本与内联脚本通过 node --check，页面引用的本地资源存在", async (t) => {
   const scripts = ["index.mjs", "app/app.js", "app/api-url.cjs", "app/target-picker.js"];
   for (const name of readdirSync(join(ROOT, "lib"))) {
     if (name.endsWith(".mjs")) scripts.push(join("lib", name));
@@ -63,9 +63,19 @@ test("本地合并功能：所有脚本与内联脚本通过 node --check，页�
     }
   }
 
+  const dir = mkdtempSync(join(tmpdir(), "health-static-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const service = await startService({ port: 0, configDir: dir });
+  t.after(() => service.close());
   const serverSource = readFileSync(join(ROOT, "lib/server.mjs"), "utf8");
-  for (const stat of ["/auto.html", "/auto-icon.svg", "/app.js", "/api-url.cjs", "/target-picker.js", "/style.css"]) {
+  for (const stat of ["/auto.html", "/auto.css", "/auto-icon.svg", "/app.js", "/api-url.cjs", "/target-picker.js", "/style.css"]) {
     assert.ok(serverSource.includes(`"${stat}"`), `静态资源白名单缺少 ${stat}`);
+    if (stat.endsWith(".css")) {
+      const response = await fetch(new URL(stat, service.url));
+      assert.equal(response.status, 200, stat);
+      assert.match(response.headers.get("content-type") || "", /^text\/css\b/i, stat);
+      assert.equal(await response.text(), readFileSync(join(ROOT, "app", stat), "utf8"), stat);
+    }
   }
 });
 
