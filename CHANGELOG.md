@@ -3,6 +3,12 @@
 All notable changes to this project are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2026-12-31
+
+- 手动检测结果中的供应商管理操作收进「更多」菜单。按 Esc 可关闭菜单并将焦点移回「更多」。
+- 修复触屏设备上已选模型折叠后第二行显示不全的问题，保留移除按钮的触控区域。
+- 手动和自动体检页面统一用 Tailwind CSS v4 构建样式。插件直接加载随包提供的两份 CSS，运行时仍无第三方依赖。CI 会重编并比对样式，发布前检查安装包中的页面资源。
+
 ## [0.2.0] - 2026-12-30
 
 - 插件更名为「供应商体检 Plus」（Provider Health Plus），GitHub 仓库更名为 `magpie-provider-health-plus`。插件 ID 和包名沿用 `magpie-provider-health`。
